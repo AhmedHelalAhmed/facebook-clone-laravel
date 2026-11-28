@@ -36,8 +36,17 @@ SESSION_LIFETIME=120
 EOF
 fi
 
-# 4. Smart database configuration (supports Render PostgreSQL DATABASE_URL, MySQL env vars, or SQLite fallback)
+# 4. Smart database configuration (supports Neon/Render PostgreSQL DATABASE_URL, Aiven/MySQL, or SQLite fallback)
 if [ -n "${DATABASE_URL:-}" ]; then
+    # Strip ?options=... query param if present so Laravel 6 ConfigurationUrlParser does not overwrite PDO options array
+    CLEAN_DB_URL="$(php -r '
+        $u = getenv("DATABASE_URL");
+        $u = preg_replace("/([?&])options=[^&]*(&|$)/", "$1", $u);
+        $u = rtrim($u, "?&");
+        echo $u;
+    ')"
+    export DATABASE_URL="$CLEAN_DB_URL"
+
     if [ -z "${DB_CONNECTION:-}" ]; then
         case "$DATABASE_URL" in
             postgres://*|postgresql://*)
@@ -48,6 +57,18 @@ if [ -n "${DATABASE_URL:-}" ]; then
                 ;;
         esac
     fi
+
+    if [ "${DB_CONNECTION:-}" = "mysql" ] && [ -z "${MYSQL_ATTR_SSL_CA:-}" ]; then
+        case "$DATABASE_URL" in
+            *ssl-mode=*|*sslmode=*|*ssl=*)
+                if [ -f /etc/ssl/certs/ca-certificates.crt ]; then
+                    export MYSQL_ATTR_SSL_CA=/etc/ssl/certs/ca-certificates.crt
+                fi
+                ;;
+        esac
+    fi
+
+    grep -q "^DB_CONNECTION=" .env && sed -i "s|^DB_CONNECTION=.*|DB_CONNECTION=${DB_CONNECTION}|" .env || echo "DB_CONNECTION=${DB_CONNECTION}" >> .env
 elif [ -z "${DB_HOST:-}" ] && ! grep -q "^DB_HOST=" .env; then
     export DB_CONNECTION="${DB_CONNECTION:-sqlite}"
     export DB_DATABASE="${DB_DATABASE:-/var/www/app/database/database.sqlite}"
@@ -74,7 +95,15 @@ elif ! grep -q "^APP_KEY=base64:" .env; then
     php artisan key:generate --force --ansi
 fi
 
-# 6. Run package discovery if needed
+# Persist runtime exports for Apache workers
+{
+    [ -n "${DATABASE_URL:-}" ] && printf 'export DATABASE_URL=%q\n' "$DATABASE_URL"
+    [ -n "${DB_CONNECTION:-}" ] && printf 'export DB_CONNECTION=%q\n' "$DB_CONNECTION"
+    [ -n "${MYSQL_ATTR_SSL_CA:-}" ] && printf 'export MYSQL_ATTR_SSL_CA=%q\n' "$MYSQL_ATTR_SSL_CA"
+    [ -n "${APP_KEY:-}" ] && printf 'export APP_KEY=%q\n' "$APP_KEY"
+} >> /etc/apache2/envvars
+
+# 6. Run package discovery
 php artisan package:discover --ansi
 
 # 7. Generate Laravel Passport encryption keys if not present

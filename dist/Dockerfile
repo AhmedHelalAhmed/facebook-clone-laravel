@@ -1,14 +1,9 @@
 FROM php:8.0-apache
 
-RUN (apt-get update -yqq || ( \
-      printf "deb http://archive.debian.org/debian bullseye main\ndeb http://archive.debian.org/debian-security bullseye-security main\n" > /etc/apt/sources.list && \
-      apt-get -o Acquire::Check-Valid-Until=false update -yqq \
-    )) && \
-    apt-get -o Acquire::Check-Valid-Until=false install -y --no-install-recommends \
-      zip unzip git libzip-dev libpq-dev libsqlite3-dev && \
-    a2enmod rewrite headers && \
-    docker-php-ext-install mysqli pdo pdo_mysql pgsql pdo_pgsql zip && \
-    rm -rf /var/lib/apt/lists/*
+COPY --from=ghcr.io/mlocati/php-extension-installer:2.13.4 /usr/bin/install-php-extensions /usr/local/bin/
+
+RUN install-php-extensions mysqli pdo_mysql pgsql pdo_pgsql zip && \
+    a2enmod rewrite headers
 
 WORKDIR /var/www/app
 
