@@ -1,9 +1,6 @@
-FROM composer:2 AS composer_bin
-
 FROM php:8.0-apache
 
 COPY --from=ghcr.io/mlocati/php-extension-installer:2.13.4 /usr/bin/install-php-extensions /usr/local/bin/
-COPY --from=composer_bin /usr/bin/composer /usr/bin/composer
 
 RUN install-php-extensions mysqli pdo_mysql pgsql pdo_pgsql zip && \
     a2enmod rewrite headers && \
@@ -12,7 +9,7 @@ RUN install-php-extensions mysqli pdo_mysql pgsql pdo_pgsql zip && \
 WORKDIR /var/www/app
 
 COPY default.conf /etc/apache2/sites-enabled/000-default.conf
-COPY dist/ /var/www/app/
+COPY . /var/www/app
 COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 
 RUN chmod +x /usr/local/bin/docker-entrypoint.sh /var/www/app/artisan && \
