@@ -1,6 +1,6 @@
 services:
   - type: web
-    name: facebook-clone-laravel
+    name: setifbook
     runtime: docker
     rootDir: dist
     plan: free
@@ -15,4 +15,17 @@ services:
         value: stderr
       - key: APP_KEY
         generateValue: true
-      # سيتم إضافة إعدادات قاعدة البيانات هنا لاحقاً (DATABASE_URL أو DB_HOST / DB_DATABASE / DB_USERNAME / DB_PASSWORD)
+      - key: DB_CONNECTION
+        value: pgsql
+      - key: DB_HOST
+        value: pg-23769641-setif1987-989b.e.aivencloud.com
+      - key: DB_PORT
+        value: "21505"
+      - key: DB_DATABASE
+        value: defaultdb
+      - key: DB_USERNAME
+        value: avnadmin
+      - key: DB_SSLMODE
+        value: require
+      - key: DB_PASSWORD
+        sync: false

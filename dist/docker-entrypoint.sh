@@ -36,9 +36,8 @@ SESSION_LIFETIME=120
 EOF
 fi
 
-# 4. Smart database configuration (supports Neon/Render PostgreSQL DATABASE_URL, Aiven/MySQL, or SQLite fallback)
+# 4. Smart database configuration (supports Aiven PostgreSQL via DB_PASSWORD or DATABASE_URL, MySQL, or SQLite fallback)
 if [ -n "${DATABASE_URL:-}" ]; then
-    # Strip ?options=... query param if present so Laravel 6 ConfigurationUrlParser does not overwrite PDO options array
     CLEAN_DB_URL="$(php -r '
         $u = getenv("DATABASE_URL");
         $u = preg_replace("/([?&])options=[^&]*(&|$)/", "$1", $u);
@@ -69,7 +68,20 @@ if [ -n "${DATABASE_URL:-}" ]; then
     fi
 
     grep -q "^DB_CONNECTION=" .env && sed -i "s|^DB_CONNECTION=.*|DB_CONNECTION=${DB_CONNECTION}|" .env || echo "DB_CONNECTION=${DB_CONNECTION}" >> .env
-elif [ -z "${DB_HOST:-}" ] && ! grep -q "^DB_HOST=" .env; then
+elif [ -n "${DB_PASSWORD:-}" ] || [ -n "${DB_HOST:-}" ]; then
+    # Default to the configured Aiven PostgreSQL instance if only DB_PASSWORD is provided in Render
+    export DB_CONNECTION="${DB_CONNECTION:-pgsql}"
+    export DB_HOST="${DB_HOST:-pg-23769641-setif1987-989b.e.aivencloud.com}"
+    export DB_PORT="${DB_PORT:-21505}"
+    export DB_DATABASE="${DB_DATABASE:-defaultdb}"
+    export DB_USERNAME="${DB_USERNAME:-avnadmin}"
+    export DB_SSLMODE="${DB_SSLMODE:-require}"
+
+    for var in DB_CONNECTION DB_HOST DB_PORT DB_DATABASE DB_USERNAME DB_SSLMODE; do
+        val="${!var}"
+        grep -q "^${var}=" .env && sed -i "s|^${var}=.*|${var}=${val}|" .env || echo "${var}=${val}" >> .env
+    done
+elif ! grep -q "^DB_HOST=" .env; then
     export DB_CONNECTION="${DB_CONNECTION:-sqlite}"
     export DB_DATABASE="${DB_DATABASE:-/var/www/app/database/database.sqlite}"
     touch "$DB_DATABASE"
@@ -99,6 +111,12 @@ fi
 {
     [ -n "${DATABASE_URL:-}" ] && printf 'export DATABASE_URL=%q\n' "$DATABASE_URL"
     [ -n "${DB_CONNECTION:-}" ] && printf 'export DB_CONNECTION=%q\n' "$DB_CONNECTION"
+    [ -n "${DB_HOST:-}" ] && printf 'export DB_HOST=%q\n' "$DB_HOST"
+    [ -n "${DB_PORT:-}" ] && printf 'export DB_PORT=%q\n' "$DB_PORT"
+    [ -n "${DB_DATABASE:-}" ] && printf 'export DB_DATABASE=%q\n' "$DB_DATABASE"
+    [ -n "${DB_USERNAME:-}" ] && printf 'export DB_USERNAME=%q\n' "$DB_USERNAME"
+    [ -n "${DB_PASSWORD:-}" ] && printf 'export DB_PASSWORD=%q\n' "$DB_PASSWORD"
+    [ -n "${DB_SSLMODE:-}" ] && printf 'export DB_SSLMODE=%q\n' "$DB_SSLMODE"
     [ -n "${MYSQL_ATTR_SSL_CA:-}" ] && printf 'export MYSQL_ATTR_SSL_CA=%q\n' "$MYSQL_ATTR_SSL_CA"
     [ -n "${APP_KEY:-}" ] && printf 'export APP_KEY=%q\n' "$APP_KEY"
 } >> /etc/apache2/envvars
