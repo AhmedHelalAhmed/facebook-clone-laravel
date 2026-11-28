@@ -19,6 +19,7 @@
 
                 <form method="POST" action="{{ route('password.email') }}" class="space-y-4">
                     @csrf
+                    <input type="hidden" name="locale" :value="$store.state.locale">
 
                     <div>
                         <label for="email" class="block text-sm font-bold mb-1.5">@{{ $t('auth_email') }}</label>

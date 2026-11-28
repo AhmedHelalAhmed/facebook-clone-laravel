@@ -37,6 +37,13 @@
                 <div class="p-6 md:p-8">
                     <form method="POST" action="{{ route('login') }}" class="space-y-5">
                         @csrf
+                        <input type="hidden" name="locale" :value="$store.state.locale">
+
+                        @if ($errors->any())
+                            <div class="p-3.5 rounded-xl bg-red-50 dark:bg-red-900/40 border-2 border-red-400 dark:border-red-700 text-red-700 dark:text-red-200 text-xs font-bold" role="alert">
+                                {{ $errors->first() }}
+                            </div>
+                        @endif
 
                         <div>
                             <label for="email" class="block text-sm font-bold mb-1.5">
