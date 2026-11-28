@@ -1,0 +1,18 @@
+services:
+  - type: web
+    name: facebook-clone-laravel
+    runtime: docker
+    rootDir: dist
+    plan: free
+    envVars:
+      - key: APP_NAME
+        value: "Facebook Clone"
+      - key: APP_ENV
+        value: production
+      - key: APP_DEBUG
+        value: "false"
+      - key: LOG_CHANNEL
+        value: stderr
+      - key: APP_KEY
+        generateValue: true
+      # سيتم إضافة إعدادات قاعدة البيانات هنا لاحقاً (DATABASE_URL أو DB_HOST / DB_DATABASE / DB_USERNAME / DB_PASSWORD)
