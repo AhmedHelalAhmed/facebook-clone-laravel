@@ -1,53 +1,61 @@
 <template>
-    <div class="flex flex-col items-center px-4 py-6">
-        <new-post @post-created="prependPost"></new-post>
+    <div class="flex flex-col items-center px-3 md:px-6 py-5 space-y-5">
+        <NewPost @post-created="prependPost" />
 
-        <div v-if="loading" class="mt-6 w-full max-w-2xl p-6 rounded-2xl bg-white border-2 border-blue-300 text-center text-blue-700 font-bold">
-            Loading SETIFBOOK feed...
+        <div v-if="loading" class="sb-card-subtle w-full max-w-2xl p-8 text-center font-extrabold text-blue-600">
+            {{ $t('loading') }}
         </div>
 
         <template v-else>
-            <post v-for="post in posts" :post="post" :key="post.data.post_id"></post>
+            <Post
+                v-for="post in posts"
+                :key="post.id"
+                :post="post"
+                @post-deleted="removePost"
+                @post-shared="prependPost" />
 
-            <div v-if="!posts || posts.length === 0" class="mt-6 w-full max-w-2xl p-8 rounded-2xl bg-white border-2 border-blue-400 shadow-sm text-center">
+            <div v-if="posts.length === 0" class="sb-card-subtle w-full max-w-2xl p-8 text-center">
                 <img src="/favicon.svg" alt="SETIFBOOK" class="w-12 h-12 mx-auto mb-3">
-                <h3 class="text-lg font-extrabold text-slate-900">Welcome to SETIFBOOK!</h3>
-                <p class="text-sm text-gray-600 mt-1">No posts yet &mdash; write your first update in the box above.</p>
+                <h3 class="text-lg font-extrabold text-slate-900 dark:text-white">{{ $t('empty_feed_title') }}</h3>
+                <p class="text-sm text-slate-500 dark:text-slate-400 mt-1">{{ $t('empty_feed_desc') }}</p>
             </div>
         </template>
     </div>
 </template>
 
 <script>
-import NewPost from "../components/NewPost";
-import Post from "../components/Post";
+import NewPost from '../components/NewPost';
+import Post from '../components/Post';
 
 export default {
-    name: "NewsFeed",
-    components: {
-        NewPost,
-        Post,
-    },
-    data: () => {
+    name: 'NewsFeed',
+    components: { NewPost, Post },
+    data() {
         return {
             posts: [],
             loading: true,
-        }
+        };
     },
     mounted() {
-        axios.get('/api/posts')
-            .then(response => {
-                this.posts = response.data.data || [];
-                this.loading = false;
-            }).catch(() => {
-                console.log('Unable to fetch posts');
-                this.loading = false;
-            });
+        this.loadFeed();
     },
     methods: {
-        prependPost(newPost) {
-            this.posts.unshift(newPost);
-        }
-    }
-}
+        async loadFeed() {
+            this.loading = true;
+            try {
+                const { data } = await axios.get('/api/feed');
+                this.posts = data.posts || [];
+            } catch (e) {
+            } finally {
+                this.loading = false;
+            }
+        },
+        prependPost(post) {
+            this.posts.unshift(post);
+        },
+        removePost(postId) {
+            this.posts = this.posts.filter((p) => p.id !== postId);
+        },
+    },
+};
 </script>

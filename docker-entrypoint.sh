@@ -19,7 +19,8 @@ mkdir -p \
     storage/framework/views \
     storage/logs \
     bootstrap/cache \
-    database
+    database \
+    public/uploads
 
 # 3. Create .env if missing
 if [ ! -f .env ]; then
@@ -138,12 +139,12 @@ php artisan config:clear --ansi || true
 php artisan route:clear --ansi || true
 php artisan view:clear --ansi || true
 
-chown -R www-data:www-data storage bootstrap/cache database .env || true
+chown -R www-data:www-data storage bootstrap/cache database public/uploads .env || true
 
 # 9. Run database migrations automatically (non-fatal if external DB is not reachable yet)
 php artisan migrate --force --ansi || echo "Warning: Database migration could not run yet. Verify database credentials."
 
-chown -R www-data:www-data storage bootstrap/cache database || true
+chown -R www-data:www-data storage bootstrap/cache database public/uploads || true
 
 echo "Starting Apache on 0.0.0.0:${LISTEN_PORT}..."
 exec apache2-foreground

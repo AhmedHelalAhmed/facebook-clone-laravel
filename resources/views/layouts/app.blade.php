@@ -1,30 +1,40 @@
 <!doctype html>
-<html lang="{{ str_replace('_', '-', app()->getLocale()) }}">
+<html lang="fr" dir="ltr">
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-
-    <!-- CSRF Token -->
     <meta name="csrf-token" content="{{ csrf_token() }}">
 
     <title>{{ config('app.name', 'SETIFBOOK') }}</title>
     <link rel="icon" type="image/svg+xml" href="{{ asset('favicon.svg') }}">
 
-    <!-- Scripts -->
+    <!-- Apply saved language/RTL & dark mode before first paint -->
+    <script>
+        (function () {
+            try {
+                var loc = localStorage.getItem('setifbook_locale') || 'fr';
+                var dark = localStorage.getItem('setifbook_dark') === '1';
+                document.documentElement.setAttribute('lang', loc);
+                document.documentElement.setAttribute('dir', loc === 'ar' ? 'rtl' : 'ltr');
+                if (dark) document.documentElement.classList.add('dark');
+            } catch (e) {}
+        })();
+    </script>
+
     <script src="{{ asset('js/app.js') }}" defer></script>
 
-    <!-- Fonts -->
     <link rel="dns-prefetch" href="//fonts.gstatic.com">
-    <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800;900&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@500;600;700;800&family=Nunito:wght@400;600;700;800;900&display=swap" rel="stylesheet">
 
-    <!-- Styles -->
     <link href="{{ asset('css/app.css') }}" rel="stylesheet">
+    <style>
+        html[dir="rtl"] body { font-family: 'Cairo', 'Nunito', sans-serif; }
+        html[dir="ltr"] body { font-family: 'Nunito', sans-serif; }
+    </style>
 </head>
-<body class="bg-blue-50 text-gray-800 antialiased font-sans min-h-screen">
+<body class="bg-blue-50 dark:bg-slate-900 text-slate-800 dark:text-slate-100 antialiased min-h-screen transition-colors duration-150">
     <div id="app" class="min-h-screen">
-        <main class="min-h-screen">
-            @yield('content')
-        </main>
+        @yield('content')
     </div>
 </body>
 </html>

@@ -64,10 +64,17 @@ class RegisterController extends Controller
      */
     protected function create(array $data)
     {
+        $locale = isset($data['locale']) && in_array($data['locale'], ['fr', 'ar', 'en'], true)
+            ? $data['locale']
+            : 'fr';
+
         return User::create([
             'name' => $data['name'],
             'email' => $data['email'],
             'password' => Hash::make($data['password']),
+            'locale' => $locale,
+            'dark_mode' => !empty($data['dark_mode']),
+            'last_seen_at' => now(),
         ]);
     }
 }

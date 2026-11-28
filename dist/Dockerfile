@@ -3,7 +3,8 @@ FROM php:8.0-apache
 COPY --from=ghcr.io/mlocati/php-extension-installer:2.13.4 /usr/bin/install-php-extensions /usr/local/bin/
 
 RUN install-php-extensions mysqli pdo_mysql pgsql pdo_pgsql zip && \
-    a2enmod rewrite headers
+    a2enmod rewrite headers && \
+    printf "upload_max_filesize=32M\npost_max_size=36M\nmemory_limit=256M\n" > /usr/local/etc/php/conf.d/setifbook-uploads.ini
 
 WORKDIR /var/www/app
 
