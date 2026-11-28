@@ -30,12 +30,19 @@ class SearchApiController extends Controller
         }
 
         $needle = '%' . mb_strtolower($q) . '%';
+        $blockedIds = $viewer->blockedAllIds();
 
         // 1. Users
-        $users = User::whereRaw('LOWER(name) LIKE ?', [$needle])
-            ->orWhereRaw('LOWER(COALESCE(bio, \'\')) LIKE ?', [$needle])
-            ->orWhereRaw('LOWER(COALESCE(location, \'\')) LIKE ?', [$needle])
-            ->orderBy('name')
+        $usersQuery = User::where('account_status', 'active')
+            ->where(function ($sub) use ($needle) {
+                $sub->whereRaw('LOWER(name) LIKE ?', [$needle])
+                    ->orWhereRaw('LOWER(COALESCE(bio, \'\')) LIKE ?', [$needle])
+                    ->orWhereRaw('LOWER(COALESCE(location, \'\')) LIKE ?', [$needle]);
+            });
+        if (!empty($blockedIds)) {
+            $usersQuery->whereNotIn('id', $blockedIds);
+        }
+        $users = $usersQuery->orderBy('name')
             ->limit(20)
             ->get()
             ->map(function (User $u) use ($viewer) {
@@ -55,6 +62,7 @@ class SearchApiController extends Controller
 
         $pages = Page::with('owner')
             ->withCount(['followers', 'posts'])
+            ->where('status', 'active')
             ->where(function ($sub) use ($needle) {
                 $sub->whereRaw('LOWER(name) LIKE ?', [$needle])
                     ->orWhereRaw('LOWER(COALESCE(description, \'\')) LIKE ?', [$needle])
@@ -76,6 +84,7 @@ class SearchApiController extends Controller
                     $sub->where('status', 'approved');
                 },
             ])
+            ->where('status', 'active')
             ->where(function ($sub) use ($needle) {
                 $sub->whereRaw('LOWER(name) LIKE ?', [$needle])
                     ->orWhereRaw('LOWER(COALESCE(description, \'\')) LIKE ?', [$needle]);
@@ -88,19 +97,23 @@ class SearchApiController extends Controller
             })
             ->values();
 
-        // 4. Posts (respecting visibility & private group membership)
+        // 4. Posts (respecting visibility, moderation & private group membership)
         $friendIds = $viewer->friendIds();
         $approvedGroupIds = GroupMember::where('user_id', $viewer->id)
             ->where('status', 'approved')
             ->pluck('group_id')
             ->all();
-        $publicGroupIds = Group::where('privacy', 'public')->pluck('id')->all();
+        $publicGroupIds = Group::where('privacy', 'public')->where('status', 'active')->pluck('id')->all();
         $visibleGroupIds = array_values(array_unique(array_merge($approvedGroupIds, $publicGroupIds)));
 
-        $posts = Post::with(['user', 'page', 'group', 'sharedPost.user'])
+        $postsQuery = Post::with(['user', 'page', 'group', 'sharedPost.user'])
             ->withCount(['likes', 'comments', 'shares'])
-            ->whereRaw('LOWER(body) LIKE ?', [$needle])
-            ->where(function ($sub) use ($viewer, $friendIds, $visibleGroupIds) {
+            ->where('moderation_status', 'approved')
+            ->whereRaw('LOWER(body) LIKE ?', [$needle]);
+        if (!empty($blockedIds)) {
+            $postsQuery->whereNotIn('user_id', $blockedIds);
+        }
+        $posts = $postsQuery->where(function ($sub) use ($viewer, $friendIds, $visibleGroupIds) {
                 $sub->where('user_id', $viewer->id)
                     ->orWhere(function ($s) {
                         $s->whereNull('group_id')->where('visibility', 'public');

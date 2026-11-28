@@ -30,16 +30,36 @@
                             </template>
                         </div>
 
-                        <div class="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+                        <div class="flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
                             <span>{{ $timeAgo(localPost.created_at) }}</span>
                             <span v-if="localPost.edited_at">· {{ $t('edited') }}</span>
                             <span>· {{ localPost.visibility === 'friends' ? '👥 ' + $t('visibility_friends') : '🌍 ' + $t('visibility_public') }}</span>
+                            <span v-if="localPost.is_pinned" class="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 dark:bg-amber-900/60 dark:text-amber-300 font-extrabold text-[10px]">
+                                📌 {{ $t('pinned_badge') }}
+                            </span>
+                            <span v-if="localPost.comments_locked" class="px-2 py-0.5 rounded-full bg-slate-200 text-slate-700 dark:bg-slate-800 dark:text-slate-300 font-extrabold text-[10px]">
+                                🔒 {{ $t('comments_locked_badge') }}
+                            </span>
                         </div>
                     </div>
                 </div>
 
-                <!-- Edit / Delete Controls -->
-                <div v-if="localPost.can_edit || localPost.can_delete" class="flex items-center gap-1.5 shrink-0">
+                <!-- Save / Report / Edit / Delete Controls -->
+                <div class="flex flex-wrap items-center gap-1.5 shrink-0">
+                    <button
+                        @click="toggleSavePost"
+                        :title="$t('save_post')"
+                        class="px-2 py-1 rounded-lg text-xs font-bold border transition"
+                        :class="localPost.saved_by_me ? 'bg-blue-600 text-white border-blue-700' : 'text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-slate-800 border-blue-300 dark:border-blue-700 hover:border-blue-500'">
+                        🔖 {{ localPost.saved_by_me ? $t('saved_post') : $t('save_post') }}
+                    </button>
+                    <button
+                        v-if="!localPost.can_edit"
+                        @click="reportPost"
+                        :title="$t('report_btn')"
+                        class="px-2 py-1 rounded-lg text-xs font-bold text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-slate-800 border border-amber-300 dark:border-amber-700 hover:bg-amber-100">
+                        🚩
+                    </button>
                     <button
                         v-if="localPost.can_edit"
                         @click="startEdit"
@@ -155,6 +175,7 @@
         <CommentThread
             v-if="showComments"
             :post-id="localPost.id"
+            :comments-locked="!!localPost.comments_locked"
             @count-updated="(c) => (localPost.comments_count = c)" />
     </article>
 </template>
@@ -213,6 +234,20 @@ export default {
         },
     },
     methods: {
+        async toggleSavePost() {
+            try {
+                const { data } = await axios.post(`/api/posts/${this.localPost.id}/save`);
+                this.$set(this.localPost, 'saved_by_me', data.saved_by_me);
+                this.$emit('post-saved-changed', { id: this.localPost.id, saved: data.saved_by_me });
+            } catch (e) {}
+        },
+        reportPost() {
+            this.$store.dispatch('openReportModal', {
+                targetType: 'post',
+                targetId: this.localPost.id,
+                targetTitle: (this.localPost.body || this.actorName).slice(0, 80),
+            });
+        },
         async toggleLike() {
             try {
                 const { data } = await axios.post(`/api/posts/${this.localPost.id}/like`);

@@ -3,15 +3,22 @@
 namespace App\Http\Controllers\Api;
 
 use App\Group;
+use App\GroupBan;
 use App\GroupMember;
 use App\GroupPost;
 use App\Http\Controllers\Controller;
 use App\Page;
+use App\PageAdmin;
+use App\PageBlockedUser;
 use App\PageFollower;
+use App\PagePost;
 use App\Post;
 use App\PostLike;
+use App\SavedPost;
 use App\Services\MediaService;
 use App\Services\NotificationService;
+use App\Services\PlatformSettingService;
+use App\Services\RbacService;
 use App\Services\SocialSerializer;
 use App\User;
 use Illuminate\Http\Request;
@@ -21,13 +28,34 @@ class PostApiController extends Controller
 {
     public static function canViewPost(Post $post, User $viewer): bool
     {
+        if ($viewer->isPlatformModerator()) {
+            return true;
+        }
+
+        if (($post->moderation_status ?: 'approved') !== 'approved') {
+            if ((int) $post->user_id === (int) $viewer->id) {
+                return true;
+            }
+            if ($post->group_id) {
+                $g = Group::find($post->group_id);
+                if ($g && RbacService::canManageGroup($viewer, $g, 'posts')) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        if (in_array((int) $post->user_id, $viewer->blockedAndBlockerIds(), true)) {
+            return false;
+        }
+
         if ((int) $post->user_id === (int) $viewer->id) {
             return true;
         }
 
         if ($post->group_id) {
             $group = $post->relationLoaded('group') ? $post->group : Group::find($post->group_id);
-            if (!$group) {
+            if (!$group || ($group->status ?: 'active') !== 'active') {
                 return false;
             }
             if ($group->privacy === 'public') {
@@ -40,6 +68,13 @@ class PostApiController extends Controller
         }
 
         if ($post->page_id) {
+            $page = $post->relationLoaded('page') ? $post->page : Page::find($post->page_id);
+            if (!$page) {
+                return false;
+            }
+            if (($page->status ?: 'active') !== 'active' && !RbacService::canManagePage($viewer, $page, 'view')) {
+                return false;
+            }
             return true;
         }
 
@@ -53,65 +88,75 @@ class PostApiController extends Controller
     public function feed(Request $request)
     {
         $viewer = $request->user();
-        $friendIds = $viewer->friendIds();
+        $blockedIds = $viewer->blockedAndBlockerIds();
+        $friendIds = array_values(array_diff($viewer->friendIds(), $blockedIds));
+
         $followedPageIds = PageFollower::where('user_id', $viewer->id)->pluck('page_id')->all();
         $ownedPageIds = Page::where('owner_id', $viewer->id)->pluck('id')->all();
-        $pageIds = array_values(array_unique(array_merge($followedPageIds, $ownedPageIds)));
+        $adminPageIds = PageAdmin::where('user_id', $viewer->id)->pluck('page_id')->all();
+        $activePageIds = Page::whereIn('id', array_unique(array_merge($followedPageIds, $ownedPageIds, $adminPageIds)) ?: [0])
+            ->where('status', 'active')
+            ->pluck('id')
+            ->all();
 
         $approvedGroupIds = GroupMember::where('user_id', $viewer->id)
             ->where('status', 'approved')
             ->pluck('group_id')
             ->all();
         $ownedGroupIds = Group::where('owner_id', $viewer->id)->pluck('id')->all();
-        $groupIds = array_values(array_unique(array_merge($approvedGroupIds, $ownedGroupIds)));
+        $activeGroupIds = Group::whereIn('id', array_unique(array_merge($approvedGroupIds, $ownedGroupIds)) ?: [0])
+            ->where('status', 'active')
+            ->pluck('id')
+            ->all();
 
         $query = Post::with(['user', 'page', 'group', 'sharedPost.user', 'sharedPost.page', 'sharedPost.group'])
             ->withCount(['likes', 'comments', 'shares'])
-            ->where(function ($q) use ($viewer, $friendIds, $pageIds, $groupIds) {
-                // 1. Own non-private-group posts
-                $q->where(function ($sub) use ($viewer) {
-                    $sub->where('user_id', $viewer->id)->whereNull('group_id');
+            ->where('moderation_status', 'approved');
+
+        if (!empty($blockedIds)) {
+            $query->whereNotIn('user_id', $blockedIds);
+        }
+
+        $query->where(function ($q) use ($viewer, $friendIds, $activePageIds, $activeGroupIds) {
+            $q->where(function ($sub) use ($viewer) {
+                $sub->where('user_id', $viewer->id)->whereNull('group_id');
+            });
+
+            $q->orWhere(function ($sub) {
+                $sub->whereNull('group_id')
+                    ->whereNull('page_id')
+                    ->where('visibility', 'public');
+            });
+
+            if (!empty($friendIds)) {
+                $q->orWhere(function ($sub) use ($friendIds) {
+                    $sub->whereNull('group_id')->whereIn('user_id', $friendIds);
                 });
+            }
 
-                // 2. Public standalone posts & public page posts
-                $q->orWhere(function ($sub) {
-                    $sub->whereNull('group_id')->where('visibility', 'public');
-                });
+            if (!empty($activePageIds)) {
+                $q->orWhereIn('page_id', $activePageIds);
+            }
 
-                // 3. Friends' posts (public or friends visibility)
-                if (!empty($friendIds)) {
-                    $q->orWhere(function ($sub) use ($friendIds) {
-                        $sub->whereNull('group_id')->whereIn('user_id', $friendIds);
-                    });
-                }
+            if (!empty($activeGroupIds)) {
+                $q->orWhereIn('group_id', $activeGroupIds);
+            }
+        });
 
-                // 4. Followed/owned Pages posts
-                if (!empty($pageIds)) {
-                    $q->orWhereIn('page_id', $pageIds);
-                }
-
-                // 5. Joined/owned Groups posts
-                if (!empty($groupIds)) {
-                    $q->orWhereIn('group_id', $groupIds);
-                }
-            })
-            ->orderBy('created_at', 'desc')
+        $posts = $query->orderBy('created_at', 'desc')
             ->orderBy('id', 'desc')
-            ->limit(60);
+            ->limit(60)
+            ->get();
 
-        $posts = $query->get();
-
-        $likedPostIds = $posts->isEmpty() ? [] : PostLike::where('user_id', $viewer->id)
-            ->whereIn('post_id', $posts->pluck('id')->all())
-            ->pluck('post_id')
-            ->map(function ($id) {
-                return (int) $id;
-            })
-            ->all();
+        $postIds = $posts->pluck('id')->all();
+        $likedPostIds = empty($postIds) ? [] : PostLike::where('user_id', $viewer->id)
+            ->whereIn('post_id', $postIds)->pluck('post_id')->map('intval')->all();
+        $savedPostIds = empty($postIds) ? [] : SavedPost::where('user_id', $viewer->id)
+            ->whereIn('post_id', $postIds)->pluck('post_id')->map('intval')->all();
 
         return response()->json([
-            'posts' => $posts->map(function (Post $p) use ($viewer, $likedPostIds) {
-                return SocialSerializer::post($p, $viewer, $likedPostIds);
+            'posts' => $posts->map(function (Post $p) use ($viewer, $likedPostIds, $savedPostIds) {
+                return SocialSerializer::post($p, $viewer, $likedPostIds, $savedPostIds);
             })->values(),
         ]);
     }
@@ -151,38 +196,70 @@ class PostApiController extends Controller
             return response()->json(['message' => 'Post must include text, image, or video.'], 422);
         }
 
+        $bannedTerm = PlatformSettingService::matchedBannedWord($body);
+        if ($bannedTerm !== null && PlatformSettingService::getBool('block_banned_words', true)) {
+            return response()->json(['message' => "Content contains a restricted term: {$bannedTerm}"], 422);
+        }
+
         $pageId = !empty($validated['page_id']) ? (int) $validated['page_id'] : null;
         $groupId = !empty($validated['group_id']) ? (int) $validated['group_id'] : null;
 
         if ($pageId) {
             $page = Page::findOrFail($pageId);
-            if ((int) $page->owner_id !== (int) $viewer->id) {
-                return response()->json(['message' => 'Only the page owner can publish as this page.'], 403);
+            if (($page->status ?: 'active') === 'disabled' && !$viewer->isSuperAdmin()) {
+                return response()->json(['message' => 'This Page is disabled by platform administration.'], 403);
+            }
+            if (!RbacService::canManagePage($viewer, $page, 'publish')) {
+                return response()->json(['message' => 'You do not have permission to publish as this Page.'], 403);
             }
         }
 
         $group = null;
+        $moderationStatus = 'approved';
+
         if ($groupId) {
             $group = Group::findOrFail($groupId);
-            $isMember = ((int) $group->owner_id === (int) $viewer->id) || GroupMember::where('group_id', $group->id)
-                ->where('user_id', $viewer->id)
-                ->where('status', 'approved')
-                ->exists();
+            if (($group->status ?: 'active') === 'disabled' && !$viewer->isSuperAdmin()) {
+                return response()->json(['message' => 'This Group is disabled by platform administration.'], 403);
+            }
+            if (GroupBan::where('group_id', $group->id)->where('user_id', $viewer->id)->exists()) {
+                return response()->json(['message' => 'You are banned from this group.'], 403);
+            }
+            $isMember = ((int) $group->owner_id === (int) $viewer->id)
+                || GroupMember::where('group_id', $group->id)->where('user_id', $viewer->id)->where('status', 'approved')->exists()
+                || RbacService::canManageGroup($viewer, $group, 'posts');
+
             if (!$isMember) {
                 return response()->json(['message' => 'You must be an approved member to post in this group.'], 403);
             }
+
+            if ($group->require_post_approval && !RbacService::canManageGroup($viewer, $group, 'posts')) {
+                $moderationStatus = 'pending';
+            }
         }
 
-        $post = DB::transaction(function () use ($viewer, $body, $image, $video, $validated, $pageId, $groupId) {
+        $defaultVis = $viewer->default_post_visibility ?: 'public';
+
+        $post = DB::transaction(function () use ($viewer, $body, $image, $video, $validated, $pageId, $groupId, $moderationStatus, $defaultVis) {
             $created = Post::create([
                 'user_id' => $viewer->id,
                 'body' => $body,
                 'media_image' => $image,
                 'media_video' => $video,
-                'visibility' => $pageId ? 'public' : ($validated['visibility'] ?? 'public'),
+                'visibility' => $pageId ? 'public' : ($validated['visibility'] ?? $defaultVis),
+                'moderation_status' => $moderationStatus,
                 'page_id' => $pageId,
                 'group_id' => $groupId,
             ]);
+
+            if ($pageId) {
+                PagePost::create([
+                    'page_id' => $pageId,
+                    'post_id' => $created->id,
+                    'posted_by_user_id' => $viewer->id,
+                    'is_pinned' => false,
+                ]);
+            }
 
             if ($groupId) {
                 GroupPost::create([
@@ -202,7 +279,7 @@ class PostApiController extends Controller
                 'group_post_interaction',
                 'group',
                 (int) $group->id,
-                ['post_id' => (int) $post->id, 'group_name' => $group->name, 'action' => 'new_post']
+                ['post_id' => (int) $post->id, 'group_name' => $group->name, 'action' => $moderationStatus === 'pending' ? 'pending_post' : 'new_post']
             );
         }
 
@@ -210,16 +287,18 @@ class PostApiController extends Controller
         $post->loadCount(['likes', 'comments', 'shares']);
 
         return response()->json([
-            'post' => SocialSerializer::post($post, $viewer, []),
+            'post' => SocialSerializer::post($post, $viewer, [], []),
+            'pending_approval' => $moderationStatus === 'pending',
         ], 201);
     }
 
     public function update(Request $request, $postId)
     {
         $viewer = $request->user();
-        $post = Post::findOrFail($postId);
+        $post = Post::with(['page', 'group'])->findOrFail($postId);
 
-        if ((int) $post->user_id !== (int) $viewer->id) {
+        $serialized = SocialSerializer::post($post, $viewer);
+        if (!$serialized['can_edit'] && !$viewer->isPlatformModerator()) {
             return response()->json(['message' => 'Forbidden'], 403);
         }
 
@@ -229,7 +308,12 @@ class PostApiController extends Controller
         ]);
 
         if ($request->exists('body')) {
-            $post->body = trim((string) ($validated['body'] ?? ''));
+            $newBody = trim((string) ($validated['body'] ?? ''));
+            $bannedTerm = PlatformSettingService::matchedBannedWord($newBody);
+            if ($bannedTerm !== null && PlatformSettingService::getBool('block_banned_words', true)) {
+                return response()->json(['message' => "Content contains a restricted term: {$bannedTerm}"], 422);
+            }
+            $post->body = $newBody;
         }
         if (!empty($validated['visibility']) && !$post->page_id) {
             $post->visibility = $validated['visibility'];
@@ -292,6 +376,10 @@ class PostApiController extends Controller
             return response()->json(['message' => 'Forbidden'], 403);
         }
 
+        if ($post->page_id && PageBlockedUser::where('page_id', $post->page_id)->where('user_id', $viewer->id)->exists()) {
+            return response()->json(['message' => 'You are blocked from interacting with this Page.'], 403);
+        }
+
         $existing = PostLike::where('post_id', $post->id)
             ->where('user_id', $viewer->id)
             ->first();
@@ -331,6 +419,27 @@ class PostApiController extends Controller
         ]);
     }
 
+    public function toggleSave(Request $request, $postId)
+    {
+        $viewer = $request->user();
+        $post = Post::findOrFail($postId);
+
+        if (!self::canViewPost($post, $viewer)) {
+            return response()->json(['message' => 'Forbidden'], 403);
+        }
+
+        $existing = SavedPost::where('user_id', $viewer->id)->where('post_id', $post->id)->first();
+        if ($existing) {
+            $existing->delete();
+            $saved = false;
+        } else {
+            SavedPost::create(['user_id' => $viewer->id, 'post_id' => $post->id]);
+            $saved = true;
+        }
+
+        return response()->json(['saved_by_me' => $saved]);
+    }
+
     public function share(Request $request, $postId)
     {
         $viewer = $request->user();
@@ -355,6 +464,7 @@ class PostApiController extends Controller
             'user_id' => $viewer->id,
             'body' => trim((string) ($validated['body'] ?? '')),
             'visibility' => $validated['visibility'] ?? 'public',
+            'moderation_status' => 'approved',
             'shared_post_id' => $rootPostId,
         ]);
 
@@ -371,7 +481,7 @@ class PostApiController extends Controller
         $sharedPost->loadCount(['likes', 'comments', 'shares']);
 
         return response()->json([
-            'post' => SocialSerializer::post($sharedPost, $viewer, []),
+            'post' => SocialSerializer::post($sharedPost, $viewer, [], []),
             'original_shares_count' => Post::where('shared_post_id', $rootPostId)->count(),
         ], 201);
     }

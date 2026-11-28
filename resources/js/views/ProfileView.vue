@@ -37,11 +37,16 @@
                             </div>
                         </div>
 
-                        <!-- Relationship / Edit Buttons -->
+                        <!-- Relationship / Edit / Dashboard / Block / Report Buttons -->
                         <div class="flex flex-wrap items-center gap-2">
-                            <button v-if="friendship.status === 'self'" @click="openEditModal" class="sb-btn-primary">
-                                ✏️ {{ $t('edit_profile') }}
-                            </button>
+                            <template v-if="friendship.status === 'self'">
+                                <button @click="openEditModal" class="sb-btn-primary">
+                                    ✏️ {{ $t('edit_profile') }}
+                                </button>
+                                <router-link to="/dashboard" class="sb-btn-outline">
+                                    ⚙️ {{ $t('nav_my_dashboard') }}
+                                </router-link>
+                            </template>
 
                             <template v-else>
                                 <button v-if="friendship.status === 'none'" @click="sendFriendRequest" class="sb-btn-primary">
@@ -64,6 +69,14 @@
                                 <router-link :to="'/messages/' + profileUser.id" class="sb-btn-outline">
                                     💬 {{ $t('message_btn') }}
                                 </router-link>
+
+                                <button @click="blockThisUser" class="sb-btn-danger text-xs">
+                                    🚫 {{ $t('block_user') }}
+                                </button>
+
+                                <button @click="reportThisUser" class="px-3 py-2 rounded-xl text-xs font-extrabold border-2 border-amber-400 text-amber-700 bg-amber-50 hover:bg-amber-100">
+                                    🚩 {{ $t('report_btn') }}
+                                </button>
                             </template>
                         </div>
                     </div>
@@ -307,6 +320,19 @@ export default {
             this.friendship = { status: 'none', request_id: null };
             await this.loadProfile();
             this.$store.dispatch('fetchMe');
+        },
+        async blockThisUser() {
+            if (!window.confirm(this.$t('block_user') + ' — ' + this.profileUser.name + ' ?')) return;
+            await axios.post(`/api/users/${this.profileUser.id}/block`);
+            this.$store.dispatch('showToast', this.$t('block_user') + ': ' + this.profileUser.name);
+            this.$router.push('/dashboard/privacy');
+        },
+        reportThisUser() {
+            this.$store.dispatch('openReportModal', {
+                targetType: 'user',
+                targetId: this.profileUser.id,
+                targetTitle: this.profileUser.name,
+            });
         },
     },
 };

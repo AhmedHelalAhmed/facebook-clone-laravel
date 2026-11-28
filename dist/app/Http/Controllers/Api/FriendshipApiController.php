@@ -56,11 +56,13 @@ class FriendshipApiController extends Controller
         $excludedIds = array_unique(array_merge(
             [$viewer->id],
             $friendIds,
+            $viewer->blockedAllIds(),
             FriendRequest::where('sender_id', $viewer->id)->where('status', 'pending')->pluck('receiver_id')->all(),
             FriendRequest::where('receiver_id', $viewer->id)->where('status', 'pending')->pluck('sender_id')->all()
         ));
 
         $suggestions = User::whereNotIn('id', $excludedIds)
+            ->where('account_status', 'active')
             ->orderBy('created_at', 'desc')
             ->limit(20)
             ->get()
@@ -87,6 +89,19 @@ class FriendshipApiController extends Controller
         $targetId = (int) $data['user_id'];
         if ($targetId === (int) $viewer->id) {
             return response()->json(['message' => 'Cannot friend yourself.'], 422);
+        }
+
+        if ($viewer->hasBlockedRelationshipWith($targetId)) {
+            return response()->json(['message' => 'Cannot send a friend request to this user.'], 403);
+        }
+
+        if (!\App\Services\PlatformSettingService::get('allow_friend_requests_global', true)) {
+            return response()->json(['message' => 'Friend requests are currently disabled on the platform.'], 403);
+        }
+
+        $targetUser = User::findOrFail($targetId);
+        if (isset($targetUser->allow_friend_requests) && !$targetUser->allow_friend_requests) {
+            return response()->json(['message' => 'This user has disabled incoming friend requests.'], 403);
         }
 
         if (Friendship::where('user_id', $viewer->id)->where('friend_id', $targetId)->exists()) {

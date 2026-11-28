@@ -121,6 +121,31 @@
             <!-- User Profile Pill -->
             <router-link
                 v-if="authUser"
+                to="/dashboard"
+                :title="$t('nav_my_dashboard')"
+                class="hidden lg:flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-blue-50 dark:bg-slate-800 border-2 border-blue-400 dark:border-blue-600 hover:border-blue-600 text-xs font-extrabold text-blue-800 dark:text-blue-200 transition">
+                <span>⚙️</span>
+                <span>{{ $t('nav_my_dashboard') }}</span>
+            </router-link>
+
+            <router-link
+                v-if="isPlatformModerator && !isSuperAdmin"
+                to="/moderator/dashboard"
+                class="hidden sm:flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-amber-500 text-white border-2 border-amber-600 text-xs font-extrabold shadow-sm">
+                <span>🛡️</span>
+                <span class="hidden xl:inline">{{ $t('nav_moderator') }}</span>
+            </router-link>
+
+            <router-link
+                v-if="isSuperAdmin"
+                to="/admin/dashboard"
+                class="hidden sm:flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white border-2 border-indigo-800 text-xs font-extrabold shadow-sm transition">
+                <span>👑</span>
+                <span class="hidden xl:inline">{{ $t('nav_super_admin') }}</span>
+            </router-link>
+
+            <router-link
+                v-if="authUser"
                 :to="'/users/' + authUser.id"
                 class="hidden sm:flex items-center gap-2 px-2.5 py-1 rounded-full bg-blue-50 dark:bg-slate-800 border-2 border-blue-400 dark:border-blue-600 hover:border-blue-600 transition">
                 <img :src="$avatar(authUser.avatar, authUser.name)"
@@ -152,7 +177,7 @@ export default {
         };
     },
     computed: {
-        ...mapGetters(['authUser', 'counts', 'locale', 'darkMode']),
+        ...mapGetters(['authUser', 'isSuperAdmin', 'isPlatformModerator', 'counts', 'locale', 'darkMode']),
     },
     watch: {
         '$route.query.q'(val) {

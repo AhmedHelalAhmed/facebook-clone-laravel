@@ -29,10 +29,21 @@
                                 {{ page.is_following ? '✓ ' + $t('following_page') : '➕ ' + $t('follow_page') }}
                             </button>
 
+                            <router-link v-if="page.can_manage" :to="'/pages/' + page.id + '/manage'" class="sb-btn-primary">
+                                📊 {{ $t('manage_page_dashboard') }}
+                            </router-link>
+
                             <template v-if="page.is_owner">
                                 <button @click="openEdit" class="sb-btn-outline">⚙️ {{ $t('manage_page') }}</button>
                                 <button @click="deletePage" class="sb-btn-danger">🗑️ {{ $t('delete_page') }}</button>
                             </template>
+
+                            <button
+                                v-if="!page.is_owner"
+                                @click="$store.dispatch('openReportModal', { targetType: 'page', targetId: page.id, targetTitle: page.name })"
+                                class="px-3 py-2 rounded-xl text-xs font-extrabold border-2 border-amber-400 text-amber-700 bg-amber-50 hover:bg-amber-100">
+                                🚩 {{ $t('report_btn') }}
+                            </button>
                         </div>
                     </div>
 
@@ -42,9 +53,9 @@
                 </div>
             </div>
 
-            <!-- Owner Post Composer (Posts AS Page!) -->
+            <!-- Page Admin/Editor Post Composer (Posts AS Page!) -->
             <NewPost
-                v-if="page.is_owner"
+                v-if="page.is_owner || ['owner', 'admin', 'editor'].includes(page.my_role)"
                 :page-id="page.id"
                 :page-name="page.name"
                 :page-avatar="page.avatar || ''"

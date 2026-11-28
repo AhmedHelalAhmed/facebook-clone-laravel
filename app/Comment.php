@@ -12,10 +12,12 @@ class Comment extends Model
         'parent_id',
         'body',
         'edited_at',
+        'is_hidden',
     ];
 
     protected $casts = [
         'edited_at' => 'datetime',
+        'is_hidden' => 'boolean',
     ];
 
     public function post()

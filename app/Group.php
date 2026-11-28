@@ -14,6 +14,12 @@ class Group extends Model
         'description',
         'avatar',
         'cover',
+        'status',
+        'require_post_approval',
+    ];
+
+    protected $casts = [
+        'require_post_approval' => 'boolean',
     ];
 
     public function owner()
@@ -24,6 +30,16 @@ class Group extends Model
     public function members()
     {
         return $this->hasMany(GroupMember::class);
+    }
+
+    public function admins()
+    {
+        return $this->hasMany(GroupAdmin::class);
+    }
+
+    public function bans()
+    {
+        return $this->hasMany(GroupBan::class);
     }
 
     public function posts()

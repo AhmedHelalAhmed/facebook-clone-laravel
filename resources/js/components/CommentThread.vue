@@ -1,7 +1,11 @@
 <template>
     <div class="border-t-2 border-blue-200 dark:border-slate-800 bg-blue-50/30 dark:bg-slate-900/60 p-4 space-y-4">
+        <div v-if="commentsLocked" class="p-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-center text-xs font-bold text-slate-600 dark:text-slate-300">
+            🔒 {{ $t('comments_locked_badge') }}
+        </div>
+
         <!-- New Top-Level Comment Input -->
-        <form @submit.prevent="submitComment(null)" class="flex items-center gap-2.5">
+        <form v-else @submit.prevent="submitComment(null)" class="flex items-center gap-2.5">
             <img
                 v-if="authUser"
                 :src="$avatar(authUser.avatar, authUser.name)"
@@ -76,6 +80,9 @@
                             <button v-if="comment.can_delete" @click="deleteComment(comment)" class="text-red-500 hover:text-red-700">
                                 {{ $t('delete_post') }}
                             </button>
+                            <button v-if="!comment.can_edit" @click="reportComment(comment)" class="text-amber-600 hover:underline">
+                                🚩 {{ $t('report_btn') }}
+                            </button>
                         </div>
 
                         <!-- Replies -->
@@ -146,6 +153,7 @@ export default {
     name: 'CommentThread',
     props: {
         postId: { type: Number, required: true },
+        commentsLocked: { type: Boolean, default: false },
     },
     data() {
         return {
@@ -240,6 +248,13 @@ export default {
                 comment.liked_by_me = data.liked_by_me;
                 comment.likes_count = data.likes_count;
             } catch (e) {}
+        },
+        reportComment(comment) {
+            this.$store.dispatch('openReportModal', {
+                targetType: 'comment',
+                targetId: comment.id,
+                targetTitle: (comment.body || '').slice(0, 80),
+            });
         },
     },
 };

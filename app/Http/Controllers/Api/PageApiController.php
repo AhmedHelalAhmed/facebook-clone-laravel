@@ -4,11 +4,15 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Page;
+use App\PageAdmin;
+use App\PageBlockedUser;
 use App\PageFollower;
 use App\Post;
 use App\PostLike;
+use App\SavedPost;
 use App\Services\MediaService;
 use App\Services\NotificationService;
+use App\Services\RbacService;
 use App\Services\SocialSerializer;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
@@ -33,24 +37,26 @@ class PageApiController extends Controller
     {
         $viewer = $request->user();
         $followedIds = PageFollower::where('user_id', $viewer->id)
-            ->pluck('page_id')
-            ->map(function ($id) {
-                return (int) $id;
-            })
-            ->all();
+            ->pluck('page_id')->map('intval')->all();
+        $managedIds = PageAdmin::where('user_id', $viewer->id)->pluck('page_id')->all();
 
         $pages = Page::with('owner')
             ->withCount(['followers', 'posts'])
+            ->where(function ($q) use ($viewer, $managedIds) {
+                $q->where('status', 'active')
+                    ->orWhere('owner_id', $viewer->id);
+                if (!empty($managedIds)) {
+                    $q->orWhereIn('id', $managedIds);
+                }
+            })
             ->orderBy('created_at', 'desc')
             ->limit(60)
             ->get();
 
-        $serialized = $pages->map(function (Page $p) use ($viewer, $followedIds) {
-            return SocialSerializer::page($p, $viewer, $followedIds);
-        })->values();
-
         return response()->json([
-            'pages' => $serialized,
+            'pages' => $pages->map(function (Page $p) use ($viewer, $followedIds) {
+                return SocialSerializer::page($p, $viewer, $followedIds);
+            })->values(),
         ]);
     }
 
@@ -74,7 +80,13 @@ class PageApiController extends Controller
             'description' => $validated['description'] ?? null,
             'avatar' => $avatar,
             'cover' => $cover,
+            'status' => 'active',
         ]);
+
+        PageAdmin::firstOrCreate(
+            ['page_id' => $page->id, 'user_id' => $viewer->id],
+            ['role' => 'owner', 'assigned_by' => $viewer->id]
+        );
 
         PageFollower::firstOrCreate([
             'page_id' => $page->id,
@@ -98,26 +110,30 @@ class PageApiController extends Controller
             ? $query->where('id', (int) $idOrSlug)->firstOrFail()
             : $query->where('slug', $idOrSlug)->firstOrFail();
 
+        if (($page->status ?: 'active') !== 'active' && !RbacService::canManagePage($viewer, $page, 'view')) {
+            return response()->json(['message' => 'This Page is currently unavailable.'], 403);
+        }
+
         $posts = Post::with(['user', 'page', 'group', 'sharedPost.user'])
             ->withCount(['likes', 'comments', 'shares'])
             ->where('page_id', $page->id)
+            ->where('moderation_status', 'approved')
+            ->orderBy('is_pinned', 'desc')
             ->orderBy('created_at', 'desc')
             ->orderBy('id', 'desc')
             ->limit(50)
             ->get();
 
-        $likedPostIds = $posts->isEmpty() ? [] : PostLike::where('user_id', $viewer->id)
-            ->whereIn('post_id', $posts->pluck('id')->all())
-            ->pluck('post_id')
-            ->map(function ($id) {
-                return (int) $id;
-            })
-            ->all();
+        $postIds = $posts->pluck('id')->all();
+        $likedPostIds = empty($postIds) ? [] : PostLike::where('user_id', $viewer->id)
+            ->whereIn('post_id', $postIds)->pluck('post_id')->map('intval')->all();
+        $savedPostIds = empty($postIds) ? [] : SavedPost::where('user_id', $viewer->id)
+            ->whereIn('post_id', $postIds)->pluck('post_id')->map('intval')->all();
 
         return response()->json([
             'page' => SocialSerializer::page($page, $viewer),
-            'posts' => $posts->map(function (Post $p) use ($viewer, $likedPostIds) {
-                return SocialSerializer::post($p, $viewer, $likedPostIds);
+            'posts' => $posts->map(function (Post $p) use ($viewer, $likedPostIds, $savedPostIds) {
+                return SocialSerializer::post($p, $viewer, $likedPostIds, $savedPostIds);
             })->values(),
         ]);
     }
@@ -127,7 +143,7 @@ class PageApiController extends Controller
         $viewer = $request->user();
         $page = Page::findOrFail($pageId);
 
-        if ((int) $page->owner_id !== (int) $viewer->id) {
+        if (!RbacService::canManagePage($viewer, $page, 'settings')) {
             return response()->json(['message' => 'Forbidden'], 403);
         }
 
@@ -135,16 +151,16 @@ class PageApiController extends Controller
             'name' => 'sometimes|required|string|max:140',
             'category' => 'nullable|string|max:80',
             'description' => 'nullable|string|max:2000',
+            'contact_email' => 'nullable|email|max:190',
+            'contact_phone' => 'nullable|string|max:60',
+            'website' => 'nullable|string|max:190',
+            'status' => 'nullable|in:active,unpublished',
         ]);
 
-        if (isset($validated['name'])) {
-            $page->name = trim($validated['name']);
-        }
-        if ($request->exists('category')) {
-            $page->category = $validated['category'];
-        }
-        if ($request->exists('description')) {
-            $page->description = $validated['description'];
+        foreach (['name', 'category', 'description', 'contact_email', 'contact_phone', 'website', 'status'] as $field) {
+            if ($request->exists($field)) {
+                $page->{$field} = isset($validated[$field]) ? trim((string) $validated[$field]) : null;
+            }
         }
 
         $avatar = MediaService::resolveImageInput($request, 'avatar');
@@ -170,8 +186,8 @@ class PageApiController extends Controller
         $viewer = $request->user();
         $page = Page::findOrFail($pageId);
 
-        if ((int) $page->owner_id !== (int) $viewer->id) {
-            return response()->json(['message' => 'Forbidden'], 403);
+        if ((int) $page->owner_id !== (int) $viewer->id && !$viewer->isSuperAdmin()) {
+            return response()->json(['message' => 'Only the Page Owner can delete this Page.'], 403);
         }
 
         $page->delete();
@@ -182,6 +198,10 @@ class PageApiController extends Controller
     {
         $viewer = $request->user();
         $page = Page::findOrFail($pageId);
+
+        if (PageBlockedUser::where('page_id', $page->id)->where('user_id', $viewer->id)->exists()) {
+            return response()->json(['message' => 'You are blocked from following this Page.'], 403);
+        }
 
         $existing = PageFollower::where('page_id', $page->id)
             ->where('user_id', $viewer->id)

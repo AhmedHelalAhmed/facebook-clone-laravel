@@ -36,8 +36,19 @@
                                 🚪 {{ $t('leave_group') }}
                             </button>
 
+                            <router-link v-if="group.can_manage" :to="'/groups/' + group.id + '/manage'" class="sb-btn-primary">
+                                📊 {{ $t('manage_group_dashboard') }}
+                            </router-link>
+
                             <button v-if="group.is_owner" @click="deleteGroup" class="sb-btn-danger">
                                 🗑️ {{ $t('delete_group') }}
+                            </button>
+
+                            <button
+                                v-if="!group.is_owner"
+                                @click="$store.dispatch('openReportModal', { targetType: 'group', targetId: group.id, targetTitle: group.name })"
+                                class="px-3 py-2 rounded-xl text-xs font-extrabold border-2 border-amber-400 text-amber-700 bg-amber-50 hover:bg-amber-100">
+                                🚩 {{ $t('report_btn') }}
                             </button>
                         </div>
                     </div>
@@ -83,7 +94,7 @@
                     v-if="group.membership_status === 'approved'"
                     :group-id="group.id"
                     :group-name="group.name"
-                    @post-created="(p) => posts.unshift(p)" />
+                    @post-created="onGroupPostCreated" />
 
                 <Post
                     v-for="p in posts"
@@ -213,6 +224,13 @@ export default {
                 action: 'remove',
             });
             await this.loadGroup();
+        },
+        onGroupPostCreated(p) {
+            if (p.moderation_status === 'pending') {
+                this.$store.dispatch('showToast', '⏳ Post submitted for Group Admin approval.');
+            } else {
+                this.posts.unshift(p);
+            }
         },
     },
 };

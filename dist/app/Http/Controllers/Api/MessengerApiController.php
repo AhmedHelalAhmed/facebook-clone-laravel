@@ -106,6 +106,15 @@ class MessengerApiController extends Controller
             return response()->json(['message' => 'Cannot message yourself.'], 422);
         }
 
+        if ($viewer->hasBlockedRelationshipWith($partnerId)) {
+            return response()->json(['message' => 'Messaging is unavailable because a block is active.'], 403);
+        }
+
+        $partnerUser = User::findOrFail($partnerId);
+        if (($partnerUser->allow_messages === 'friends' || $partnerUser->allow_messages === false) && !in_array($partnerId, $viewer->friendIds(), true)) {
+            return response()->json(['message' => 'This user only accepts messages from friends.'], 403);
+        }
+
         // Find existing direct conversation containing both users
         $myConvIds = ConversationMember::where('user_id', $viewer->id)->pluck('conversation_id')->all();
         $sharedConvId = empty($myConvIds) ? null : ConversationMember::whereIn('conversation_id', $myConvIds)
@@ -216,6 +225,14 @@ class MessengerApiController extends Controller
         }
 
         $conv = Conversation::findOrFail($conversationId);
+
+        $partnerId = ConversationMember::where('conversation_id', $conv->id)
+            ->where('user_id', '!=', $viewer->id)
+            ->value('user_id');
+
+        if ($partnerId && $viewer->hasBlockedRelationshipWith((int) $partnerId)) {
+            return response()->json(['message' => 'Cannot send messages due to an active block.'], 403);
+        }
 
         $message = DB::transaction(function () use ($conv, $viewer, $member, $body, $image) {
             $msg = Message::create([

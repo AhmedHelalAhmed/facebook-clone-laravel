@@ -17,10 +17,15 @@ class Post extends Model
         'page_id',
         'group_id',
         'edited_at',
+        'moderation_status',
+        'is_pinned',
+        'comments_locked',
     ];
 
     protected $casts = [
         'edited_at' => 'datetime',
+        'is_pinned' => 'boolean',
+        'comments_locked' => 'boolean',
     ];
 
     public function user()
@@ -56,6 +61,11 @@ class Post extends Model
     public function comments()
     {
         return $this->hasMany(Comment::class);
+    }
+
+    public function savedBy()
+    {
+        return $this->hasMany(SavedPost::class);
     }
 
     public function resolvedImage(): ?string

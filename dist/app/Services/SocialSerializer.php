@@ -10,14 +10,32 @@ use App\Group;
 use App\GroupMember;
 use App\Page;
 use App\Post;
+use App\SavedPost;
 use App\User;
+use App\UserBlock;
 
 class SocialSerializer
 {
     public static function friendshipState(User $viewer, int $targetUserId): array
     {
         if ((int) $viewer->id === $targetUserId) {
-            return ['status' => 'self', 'request_id' => null];
+            return ['status' => 'self', 'request_id' => null, 'is_blocked' => false];
+        }
+
+        $isBlockedByMe = UserBlock::where('blocker_id', $viewer->id)
+            ->where('blocked_id', $targetUserId)
+            ->exists();
+
+        if ($isBlockedByMe) {
+            return ['status' => 'blocked_by_me', 'request_id' => null, 'is_blocked' => true];
+        }
+
+        $blockedMe = UserBlock::where('blocker_id', $targetUserId)
+            ->where('blocked_id', $viewer->id)
+            ->exists();
+
+        if ($blockedMe) {
+            return ['status' => 'blocked_me', 'request_id' => null, 'is_blocked' => true];
         }
 
         $isFriend = Friendship::where('user_id', $viewer->id)
@@ -25,7 +43,7 @@ class SocialSerializer
             ->exists();
 
         if ($isFriend) {
-            return ['status' => 'friends', 'request_id' => null];
+            return ['status' => 'friends', 'request_id' => null, 'is_blocked' => false];
         }
 
         $outgoing = FriendRequest::where('sender_id', $viewer->id)
@@ -34,7 +52,7 @@ class SocialSerializer
             ->first();
 
         if ($outgoing) {
-            return ['status' => 'outgoing_pending', 'request_id' => (int) $outgoing->id];
+            return ['status' => 'outgoing_pending', 'request_id' => (int) $outgoing->id, 'is_blocked' => false];
         }
 
         $incoming = FriendRequest::where('sender_id', $targetUserId)
@@ -43,44 +61,43 @@ class SocialSerializer
             ->first();
 
         if ($incoming) {
-            return ['status' => 'incoming_pending', 'request_id' => (int) $incoming->id];
+            return ['status' => 'incoming_pending', 'request_id' => (int) $incoming->id, 'is_blocked' => false];
         }
 
-        return ['status' => 'none', 'request_id' => null];
+        return ['status' => 'none', 'request_id' => null, 'is_blocked' => false];
     }
 
-    public static function post(Post $post, User $viewer, array $likedPostIds = null): array
+    public static function post(Post $post, User $viewer, array $likedPostIds = null, array $savedPostIds = null): array
     {
         $likedByMe = $likedPostIds !== null
             ? in_array((int) $post->id, $likedPostIds, true)
             : $post->likes()->where('user_id', $viewer->id)->exists();
 
-        $canEdit = (int) $post->user_id === (int) $viewer->id;
-        $canDelete = $canEdit;
+        $savedByMe = $savedPostIds !== null
+            ? in_array((int) $post->id, $savedPostIds, true)
+            : SavedPost::where('user_id', $viewer->id)->where('post_id', $post->id)->exists();
 
-        if (!$canDelete && $post->page_id && $post->relationLoaded('page') && $post->page) {
-            $canDelete = (int) $post->page->owner_id === (int) $viewer->id;
-        }
-        if (!$canDelete && $post->group_id) {
-            $group = $post->relationLoaded('group') ? $post->group : Group::find($post->group_id);
-            if ($group && (int) $group->owner_id === (int) $viewer->id) {
+        $canEdit = (int) $post->user_id === (int) $viewer->id;
+        $canDelete = $canEdit || $viewer->isPlatformModerator();
+
+        if ($post->page_id) {
+            $page = $post->relationLoaded('page') ? $post->page : Page::find($post->page_id);
+            if ($page && RbacService::canManagePage($viewer, $page, 'publish')) {
+                $canEdit = true;
                 $canDelete = true;
-            } else {
-                $isGroupAdmin = GroupMember::where('group_id', $post->group_id)
-                    ->where('user_id', $viewer->id)
-                    ->where('status', 'approved')
-                    ->whereIn('role', ['owner', 'admin'])
-                    ->exists();
-                if ($isGroupAdmin) {
-                    $canDelete = true;
-                }
+            }
+        }
+        if ($post->group_id) {
+            $group = $post->relationLoaded('group') ? $post->group : Group::find($post->group_id);
+            if ($group && RbacService::canManageGroup($viewer, $group, 'posts')) {
+                $canDelete = true;
             }
         }
 
         $shared = null;
         if ($post->shared_post_id) {
             $orig = $post->relationLoaded('sharedPost') ? $post->sharedPost : Post::with(['user', 'page', 'group'])->find($post->shared_post_id);
-            if ($orig) {
+            if ($orig && ($orig->moderation_status ?: 'approved') === 'approved') {
                 $shared = [
                     'id' => (int) $orig->id,
                     'body' => $orig->body,
@@ -107,6 +124,9 @@ class SocialSerializer
             'image' => $post->resolvedImage(),
             'video' => $post->media_video,
             'visibility' => $post->visibility ?: 'public',
+            'moderation_status' => $post->moderation_status ?: 'approved',
+            'is_pinned' => (bool) $post->is_pinned,
+            'comments_locked' => (bool) $post->comments_locked,
             'shared_post_id' => $post->shared_post_id ? (int) $post->shared_post_id : null,
             'shared_post' => $shared,
             'author' => $post->user ? $post->user->toSummaryArray() : null,
@@ -125,9 +145,10 @@ class SocialSerializer
                 'avatar' => $post->group->avatar,
             ] : null,
             'likes_count' => isset($post->likes_count) ? (int) $post->likes_count : $post->likes()->count(),
-            'comments_count' => isset($post->comments_count) ? (int) $post->comments_count : $post->comments()->count(),
+            'comments_count' => isset($post->comments_count) ? (int) $post->comments_count : $post->comments()->where('is_hidden', false)->count(),
             'shares_count' => isset($post->shares_count) ? (int) $post->shares_count : $post->shares()->count(),
             'liked_by_me' => $likedByMe,
+            'saved_by_me' => $savedByMe,
             'can_edit' => $canEdit,
             'can_delete' => $canDelete,
             'edited_at' => $post->edited_at ? $post->edited_at->toIso8601String() : null,
@@ -138,12 +159,14 @@ class SocialSerializer
     public static function comment(Comment $comment, User $viewer, array $likedCommentIds = [], int $postOwnerId = 0): array
     {
         $isOwner = (int) $comment->user_id === (int) $viewer->id;
-        $canDelete = $isOwner || ((int) $viewer->id === $postOwnerId);
+        $canDelete = $isOwner || ((int) $viewer->id === $postOwnerId) || $viewer->isPlatformModerator();
 
         $replies = [];
         if ($comment->relationLoaded('replies')) {
             foreach ($comment->replies as $reply) {
-                $replies[] = self::comment($reply, $viewer, $likedCommentIds, $postOwnerId);
+                if (!$reply->is_hidden || $viewer->isPlatformModerator() || (int) $reply->user_id === (int) $viewer->id) {
+                    $replies[] = self::comment($reply, $viewer, $likedCommentIds, $postOwnerId);
+                }
             }
         }
 
@@ -152,6 +175,7 @@ class SocialSerializer
             'post_id' => (int) $comment->post_id,
             'parent_id' => $comment->parent_id ? (int) $comment->parent_id : null,
             'body' => $comment->body,
+            'is_hidden' => (bool) $comment->is_hidden,
             'author' => $comment->user ? $comment->user->toSummaryArray() : null,
             'likes_count' => isset($comment->likes_count) ? (int) $comment->likes_count : $comment->likes()->count(),
             'liked_by_me' => in_array((int) $comment->id, $likedCommentIds, true),
@@ -169,6 +193,8 @@ class SocialSerializer
             ? in_array((int) $page->id, $followedPageIds, true)
             : $page->followers()->where('user_id', $viewer->id)->exists();
 
+        $myRole = RbacService::pageRole($viewer, $page);
+
         return [
             'id' => (int) $page->id,
             'owner_id' => (int) $page->owner_id,
@@ -179,10 +205,17 @@ class SocialSerializer
             'description' => $page->description,
             'avatar' => $page->avatar,
             'cover' => $page->cover,
+            'status' => $page->status ?: 'active',
+            'contact_email' => $page->contact_email,
+            'contact_phone' => $page->contact_phone,
+            'website' => $page->website,
             'followers_count' => isset($page->followers_count) ? (int) $page->followers_count : $page->followers()->count(),
             'posts_count' => isset($page->posts_count) ? (int) $page->posts_count : $page->posts()->count(),
             'is_following' => $isFollowing,
             'is_owner' => (int) $page->owner_id === (int) $viewer->id,
+            'my_role' => $myRole,
+            'can_manage' => RbacService::canManagePage($viewer, $page, 'view'),
+            'can_publish' => RbacService::canManagePage($viewer, $page, 'publish'),
             'created_at' => $page->created_at ? $page->created_at->toIso8601String() : null,
         ];
     }
@@ -196,9 +229,9 @@ class SocialSerializer
         }
 
         $isOwner = (int) $group->owner_id === (int) $viewer->id;
-        $memberStatus = $membership ? $membership->status : 'none';
-        $memberRole = $membership ? $membership->role : ($isOwner ? 'owner' : null);
-        $isAdmin = $isOwner || ($membership && $membership->status === 'approved' && in_array($membership->role, ['owner', 'admin'], true));
+        $myRole = RbacService::groupRole($viewer, $group);
+        $memberStatus = $isOwner ? 'approved' : ($membership ? $membership->status : null);
+        $canManage = RbacService::canManageGroup($viewer, $group, 'view');
 
         $approvedCount = isset($group->approved_members_count)
             ? (int) $group->approved_members_count
@@ -211,14 +244,17 @@ class SocialSerializer
             'name' => $group->name,
             'slug' => $group->slug,
             'privacy' => $group->privacy ?: 'public',
+            'status' => $group->status ?: 'active',
+            'require_post_approval' => (bool) $group->require_post_approval,
             'description' => $group->description,
             'avatar' => $group->avatar,
             'cover' => $group->cover,
             'members_count' => $approvedCount,
-            'membership_status' => $isOwner ? 'approved' : $memberStatus,
-            'membership_role' => $memberRole,
+            'membership_status' => $memberStatus,
+            'membership_role' => $myRole,
             'is_owner' => $isOwner,
-            'is_admin' => $isAdmin,
+            'is_admin' => $canManage,
+            'can_manage' => $canManage,
             'created_at' => $group->created_at ? $group->created_at->toIso8601String() : null,
         ];
     }

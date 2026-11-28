@@ -5,8 +5,11 @@ namespace App\Http\Controllers\Api;
 use App\Comment;
 use App\CommentLike;
 use App\Http\Controllers\Controller;
+use App\PageBlockedUser;
 use App\Post;
 use App\Services\NotificationService;
+use App\Services\PlatformSettingService;
+use App\Services\RbacService;
 use App\Services\SocialSerializer;
 use Illuminate\Http\Request;
 
@@ -15,24 +18,40 @@ class CommentApiController extends Controller
     public function index(Request $request, $postId)
     {
         $viewer = $request->user();
-        $post = Post::with(['group'])->findOrFail($postId);
+        $post = Post::with(['group', 'page'])->findOrFail($postId);
 
         if (!PostApiController::canViewPost($post, $viewer)) {
             return response()->json(['message' => 'Forbidden'], 403);
         }
 
-        $comments = Comment::with([
+        $canSeeHidden = $viewer->isPlatformModerator()
+            || ($post->page && RbacService::canManagePage($viewer, $post->page, 'moderate'))
+            || ($post->group && RbacService::canManageGroup($viewer, $post->group, 'posts'));
+
+        $commentsQuery = Comment::with([
             'user',
-            'replies' => function ($q) {
+            'replies' => function ($q) use ($canSeeHidden, $viewer) {
                 $q->with('user')->withCount('likes')->orderBy('created_at', 'asc')->orderBy('id', 'asc');
+                if (!$canSeeHidden) {
+                    $q->where(function ($sub) use ($viewer) {
+                        $sub->where('is_hidden', false)->orWhere('user_id', $viewer->id);
+                    });
+                }
             },
         ])
             ->withCount('likes')
             ->where('post_id', $post->id)
             ->whereNull('parent_id')
             ->orderBy('created_at', 'asc')
-            ->orderBy('id', 'asc')
-            ->get();
+            ->orderBy('id', 'asc');
+
+        if (!$canSeeHidden) {
+            $commentsQuery->where(function ($sub) use ($viewer) {
+                $sub->where('is_hidden', false)->orWhere('user_id', $viewer->id);
+            });
+        }
+
+        $comments = $commentsQuery->get();
 
         $allCommentIds = [];
         foreach ($comments as $c) {
@@ -45,16 +64,15 @@ class CommentApiController extends Controller
         $likedCommentIds = empty($allCommentIds) ? [] : CommentLike::where('user_id', $viewer->id)
             ->whereIn('comment_id', $allCommentIds)
             ->pluck('comment_id')
-            ->map(function ($id) {
-                return (int) $id;
-            })
+            ->map('intval')
             ->all();
 
         return response()->json([
             'comments' => $comments->map(function (Comment $c) use ($viewer, $likedCommentIds, $post) {
                 return SocialSerializer::comment($c, $viewer, $likedCommentIds, (int) $post->user_id);
             })->values(),
-            'comments_count' => Comment::where('post_id', $post->id)->count(),
+            'comments_count' => Comment::where('post_id', $post->id)->where('is_hidden', false)->count(),
+            'comments_locked' => (bool) $post->comments_locked,
         ]);
     }
 
@@ -67,10 +85,24 @@ class CommentApiController extends Controller
             return response()->json(['message' => 'Forbidden'], 403);
         }
 
+        if ($post->comments_locked && !$viewer->isPlatformModerator() && !($post->group && RbacService::canManageGroup($viewer, $post->group, 'posts'))) {
+            return response()->json(['message' => 'Comments are locked on this post.'], 403);
+        }
+
+        if ($post->page_id && PageBlockedUser::where('page_id', $post->page_id)->where('user_id', $viewer->id)->exists()) {
+            return response()->json(['message' => 'You are blocked from commenting on this Page.'], 403);
+        }
+
         $validated = $request->validate([
             'body' => 'required|string|max:2000',
             'parent_id' => 'nullable|integer|exists:comments,id',
         ]);
+
+        $body = trim($validated['body']);
+        $bannedTerm = PlatformSettingService::matchedBannedWord($body);
+        if ($bannedTerm !== null && PlatformSettingService::getBool('block_banned_words', true)) {
+            return response()->json(['message' => "Comment contains a restricted term: {$bannedTerm}"], 422);
+        }
 
         $parentId = null;
         $parentComment = null;
@@ -78,7 +110,6 @@ class CommentApiController extends Controller
             $parentComment = Comment::where('id', $validated['parent_id'])
                 ->where('post_id', $post->id)
                 ->firstOrFail();
-            // Keep replies nested cleanly under top-level thread comment
             $parentId = $parentComment->parent_id ?: $parentComment->id;
         }
 
@@ -86,7 +117,8 @@ class CommentApiController extends Controller
             'post_id' => $post->id,
             'user_id' => $viewer->id,
             'parent_id' => $parentId,
-            'body' => trim($validated['body']),
+            'body' => $body,
+            'is_hidden' => false,
         ]);
 
         if ($parentComment) {
@@ -131,7 +163,7 @@ class CommentApiController extends Controller
 
         return response()->json([
             'comment' => SocialSerializer::comment($comment, $viewer, [], (int) $post->user_id),
-            'comments_count' => Comment::where('post_id', $post->id)->count(),
+            'comments_count' => Comment::where('post_id', $post->id)->where('is_hidden', false)->count(),
         ], 201);
     }
 
@@ -170,10 +202,13 @@ class CommentApiController extends Controller
     public function destroy(Request $request, $commentId)
     {
         $viewer = $request->user();
-        $comment = Comment::with('post')->findOrFail($commentId);
+        $comment = Comment::with(['post.page', 'post.group'])->findOrFail($commentId);
 
         $isPostOwner = $comment->post && ((int) $comment->post->user_id === (int) $viewer->id);
-        if ((int) $comment->user_id !== (int) $viewer->id && !$isPostOwner) {
+        $canModeratePage = $comment->post && $comment->post->page && RbacService::canManagePage($viewer, $comment->post->page, 'moderate');
+        $canModerateGroup = $comment->post && $comment->post->group && RbacService::canManageGroup($viewer, $comment->post->group, 'posts');
+
+        if ((int) $comment->user_id !== (int) $viewer->id && !$isPostOwner && !$canModeratePage && !$canModerateGroup && !$viewer->isPlatformModerator()) {
             return response()->json(['message' => 'Forbidden'], 403);
         }
 
@@ -182,7 +217,7 @@ class CommentApiController extends Controller
 
         return response()->json([
             'deleted' => true,
-            'comments_count' => Comment::where('post_id', $postId)->count(),
+            'comments_count' => Comment::where('post_id', $postId)->where('is_hidden', false)->count(),
         ]);
     }
 

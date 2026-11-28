@@ -3,12 +3,17 @@
 namespace App\Http\Controllers\Api;
 
 use App\Group;
+use App\GroupAdmin;
+use App\GroupBan;
+use App\GroupJoinRequest;
 use App\GroupMember;
 use App\Http\Controllers\Controller;
 use App\Post;
 use App\PostLike;
+use App\SavedPost;
 use App\Services\MediaService;
 use App\Services\NotificationService;
+use App\Services\RbacService;
 use App\Services\SocialSerializer;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -30,28 +35,18 @@ class GroupApiController extends Controller
         return $slug;
     }
 
-    private function isGroupAdmin(Group $group, int $userId): bool
-    {
-        if ((int) $group->owner_id === $userId) {
-            return true;
-        }
-        return GroupMember::where('group_id', $group->id)
-            ->where('user_id', $userId)
-            ->where('status', 'approved')
-            ->whereIn('role', ['owner', 'admin'])
-            ->exists();
-    }
-
     public function index(Request $request)
     {
         $viewer = $request->user();
-
         $groups = Group::with('owner')
             ->withCount([
                 'members as approved_members_count' => function ($q) {
                     $q->where('status', 'approved');
                 },
             ])
+            ->where(function ($q) use ($viewer) {
+                $q->where('status', 'active')->orWhere('owner_id', $viewer->id);
+            })
             ->orderBy('created_at', 'desc')
             ->limit(60)
             ->get();
@@ -85,6 +80,8 @@ class GroupApiController extends Controller
                 'name' => trim($validated['name']),
                 'slug' => $this->uniqueSlug($validated['name']),
                 'privacy' => $validated['privacy'],
+                'status' => 'active',
+                'require_post_approval' => false,
                 'description' => $validated['description'] ?? null,
                 'avatar' => $avatar,
                 'cover' => $cover,
@@ -95,6 +92,13 @@ class GroupApiController extends Controller
                 'user_id' => $viewer->id,
                 'role' => 'owner',
                 'status' => 'approved',
+            ]);
+
+            GroupAdmin::create([
+                'group_id' => $created->id,
+                'user_id' => $viewer->id,
+                'role' => 'owner',
+                'assigned_by' => $viewer->id,
             ]);
 
             return $created;
@@ -120,31 +124,36 @@ class GroupApiController extends Controller
             ? $query->where('id', (int) $idOrSlug)->firstOrFail()
             : $query->where('slug', $idOrSlug)->firstOrFail();
 
+        if (($group->status ?: 'active') !== 'active' && !RbacService::canManageGroup($viewer, $group, 'view')) {
+            return response()->json(['message' => 'This Group is currently disabled.'], 403);
+        }
+
         $membership = GroupMember::where('group_id', $group->id)
             ->where('user_id', $viewer->id)
             ->first();
 
         $serializedGroup = SocialSerializer::group($group, $viewer, $membership);
-        $canViewPosts = ($group->privacy === 'public') || ($serializedGroup['membership_status'] === 'approved');
+        $canViewPosts = ($group->privacy === 'public') || ($serializedGroup['membership_status'] === 'approved') || $viewer->isPlatformModerator();
 
         $posts = collect([]);
         $likedPostIds = [];
+        $savedPostIds = [];
         if ($canViewPosts) {
             $posts = Post::with(['user', 'page', 'group', 'sharedPost.user'])
                 ->withCount(['likes', 'comments', 'shares'])
                 ->where('group_id', $group->id)
+                ->where('moderation_status', 'approved')
+                ->orderBy('is_pinned', 'desc')
                 ->orderBy('created_at', 'desc')
                 ->orderBy('id', 'desc')
                 ->limit(50)
                 ->get();
 
-            $likedPostIds = $posts->isEmpty() ? [] : PostLike::where('user_id', $viewer->id)
-                ->whereIn('post_id', $posts->pluck('id')->all())
-                ->pluck('post_id')
-                ->map(function ($id) {
-                    return (int) $id;
-                })
-                ->all();
+            $postIds = $posts->pluck('id')->all();
+            $likedPostIds = empty($postIds) ? [] : PostLike::where('user_id', $viewer->id)
+                ->whereIn('post_id', $postIds)->pluck('post_id')->map('intval')->all();
+            $savedPostIds = empty($postIds) ? [] : SavedPost::where('user_id', $viewer->id)
+                ->whereIn('post_id', $postIds)->pluck('post_id')->map('intval')->all();
         }
 
         $members = GroupMember::with('user')
@@ -182,8 +191,8 @@ class GroupApiController extends Controller
         return response()->json([
             'group' => $serializedGroup,
             'can_view_posts' => $canViewPosts,
-            'posts' => $posts->map(function (Post $p) use ($viewer, $likedPostIds) {
-                return SocialSerializer::post($p, $viewer, $likedPostIds);
+            'posts' => $posts->map(function (Post $p) use ($viewer, $likedPostIds, $savedPostIds) {
+                return SocialSerializer::post($p, $viewer, $likedPostIds, $savedPostIds);
             })->values(),
             'members' => $members,
             'pending_requests' => $pendingRequests,
@@ -195,7 +204,7 @@ class GroupApiController extends Controller
         $viewer = $request->user();
         $group = Group::findOrFail($groupId);
 
-        if (!$this->isGroupAdmin($group, (int) $viewer->id)) {
+        if (!RbacService::canManageGroup($viewer, $group, 'settings')) {
             return response()->json(['message' => 'Forbidden'], 403);
         }
 
@@ -203,6 +212,7 @@ class GroupApiController extends Controller
             'name' => 'sometimes|required|string|max:140',
             'privacy' => 'sometimes|required|in:public,private',
             'description' => 'nullable|string|max:2000',
+            'require_post_approval' => 'nullable|boolean',
         ]);
 
         if (isset($validated['name'])) {
@@ -213,6 +223,9 @@ class GroupApiController extends Controller
         }
         if ($request->exists('description')) {
             $group->description = $validated['description'];
+        }
+        if ($request->exists('require_post_approval')) {
+            $group->require_post_approval = (bool) $request->input('require_post_approval');
         }
 
         $avatar = MediaService::resolveImageInput($request, 'avatar');
@@ -237,7 +250,7 @@ class GroupApiController extends Controller
         $viewer = $request->user();
         $group = Group::findOrFail($groupId);
 
-        if ((int) $group->owner_id !== (int) $viewer->id) {
+        if ((int) $group->owner_id !== (int) $viewer->id && !$viewer->isSuperAdmin()) {
             return response()->json(['message' => 'Only the group owner can delete this group.'], 403);
         }
 
@@ -249,6 +262,10 @@ class GroupApiController extends Controller
     {
         $viewer = $request->user();
         $group = Group::findOrFail($groupId);
+
+        if (GroupBan::where('group_id', $group->id)->where('user_id', $viewer->id)->exists()) {
+            return response()->json(['message' => 'You are banned from joining this group.'], 403);
+        }
 
         $existing = GroupMember::where('group_id', $group->id)
             ->where('user_id', $viewer->id)
@@ -269,6 +286,13 @@ class GroupApiController extends Controller
             'role' => 'member',
             'status' => $status,
         ]);
+
+        if ($status === 'pending') {
+            GroupJoinRequest::updateOrCreate(
+                ['group_id' => $group->id, 'user_id' => $viewer->id],
+                ['status' => 'pending']
+            );
+        }
 
         NotificationService::notify(
             (int) $group->owner_id,
@@ -291,15 +315,15 @@ class GroupApiController extends Controller
         $group = Group::findOrFail($groupId);
 
         if ((int) $group->owner_id === (int) $viewer->id) {
-            return response()->json(['message' => 'Group owner cannot leave; delete the group instead.'], 422);
+            return response()->json(['message' => 'Group owner cannot leave; delete or transfer ownership instead.'], 422);
         }
 
-        GroupMember::where('group_id', $group->id)
-            ->where('user_id', $viewer->id)
-            ->delete();
+        GroupMember::where('group_id', $group->id)->where('user_id', $viewer->id)->delete();
+        GroupAdmin::where('group_id', $group->id)->where('user_id', $viewer->id)->delete();
+        GroupJoinRequest::where('group_id', $group->id)->where('user_id', $viewer->id)->delete();
 
         return response()->json([
-            'membership_status' => 'none',
+            'membership_status' => null,
             'members_count' => GroupMember::where('group_id', $group->id)->where('status', 'approved')->count(),
         ]);
     }
@@ -309,7 +333,7 @@ class GroupApiController extends Controller
         $viewer = $request->user();
         $group = Group::findOrFail($groupId);
 
-        if (!$this->isGroupAdmin($group, (int) $viewer->id)) {
+        if (!RbacService::canManageGroup($viewer, $group, 'requests')) {
             return response()->json(['message' => 'Forbidden'], 403);
         }
 
@@ -329,6 +353,10 @@ class GroupApiController extends Controller
             $member->status = 'approved';
             $member->save();
 
+            GroupJoinRequest::where('group_id', $group->id)
+                ->where('user_id', $member->user_id)
+                ->update(['status' => 'approved', 'reviewed_by' => $viewer->id]);
+
             NotificationService::notify(
                 (int) $member->user_id,
                 (int) $viewer->id,
@@ -341,6 +369,9 @@ class GroupApiController extends Controller
             return response()->json(['status' => 'approved']);
         }
 
+        GroupJoinRequest::where('group_id', $group->id)
+            ->where('user_id', $member->user_id)
+            ->update(['status' => 'rejected', 'reviewed_by' => $viewer->id]);
         $member->delete();
         return response()->json(['status' => 'rejected']);
     }
@@ -350,7 +381,7 @@ class GroupApiController extends Controller
         $viewer = $request->user();
         $group = Group::findOrFail($groupId);
 
-        if (!$this->isGroupAdmin($group, (int) $viewer->id)) {
+        if (!RbacService::canManageGroup($viewer, $group, 'members')) {
             return response()->json(['message' => 'Forbidden'], 403);
         }
 
@@ -360,25 +391,55 @@ class GroupApiController extends Controller
         }
 
         $validated = $request->validate([
-            'action' => 'required|in:make_admin,make_member,remove',
+            'action' => 'required|in:make_admin,make_moderator,make_member,remove,ban',
         ]);
 
         $member = GroupMember::where('group_id', $group->id)
             ->where('user_id', $targetId)
-            ->firstOrFail();
+            ->first();
 
         if ($validated['action'] === 'remove') {
-            $member->delete();
+            if ($member) {
+                $member->delete();
+            }
+            GroupAdmin::where('group_id', $group->id)->where('user_id', $targetId)->delete();
             return response()->json(['removed' => true]);
         }
 
-        if ((int) $group->owner_id !== (int) $viewer->id) {
-            return response()->json(['message' => 'Only group owner can change admin roles.'], 403);
+        if ($validated['action'] === 'ban') {
+            if ($member) {
+                $member->delete();
+            }
+            GroupAdmin::where('group_id', $group->id)->where('user_id', $targetId)->delete();
+            GroupBan::updateOrCreate(
+                ['group_id' => $group->id, 'user_id' => $targetId],
+                ['banned_by' => $viewer->id, 'reason' => $request->input('reason')]
+            );
+            return response()->json(['banned' => true]);
         }
 
-        $member->role = $validated['action'] === 'make_admin' ? 'admin' : 'member';
-        $member->save();
+        if (!RbacService::canManageGroup($viewer, $group, 'roles')) {
+            return response()->json(['message' => 'Forbidden'], 403);
+        }
 
-        return response()->json(['role' => $member->role]);
+        $newRole = $validated['action'] === 'make_admin'
+            ? 'admin'
+            : ($validated['action'] === 'make_moderator' ? 'moderator' : 'member');
+
+        if ($member) {
+            $member->role = $newRole;
+            $member->save();
+        }
+
+        if (in_array($newRole, ['admin', 'moderator'], true)) {
+            GroupAdmin::updateOrCreate(
+                ['group_id' => $group->id, 'user_id' => $targetId],
+                ['role' => $newRole, 'assigned_by' => $viewer->id]
+            );
+        } else {
+            GroupAdmin::where('group_id', $group->id)->where('user_id', $targetId)->delete();
+        }
+
+        return response()->json(['role' => $newRole]);
     }
 }

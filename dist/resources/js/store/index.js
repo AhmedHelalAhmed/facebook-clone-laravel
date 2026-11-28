@@ -18,6 +18,8 @@ const savedLocale = localStorage.getItem('setifbook_locale') || 'fr';
 const savedDark = localStorage.getItem('setifbook_dark') === '1';
 applyDomPreferences(savedLocale, savedDark);
 
+let toastTimeoutId = null;
+
 export default new Vuex.Store({
     state: {
         authUser: null,
@@ -26,6 +28,7 @@ export default new Vuex.Store({
             unread_notifications: 0,
             unread_messages: 0,
             friends: 0,
+            open_reports: 0,
         },
         ownedPages: [],
         joinedGroups: [],
@@ -33,9 +36,18 @@ export default new Vuex.Store({
         locale: savedLocale,
         darkMode: savedDark,
         activeConversationId: 0,
+        toast: null,
+        reportModal: {
+            open: false,
+            targetType: 'post',
+            targetId: 0,
+            targetTitle: '',
+        },
     },
     getters: {
         authUser: (state) => state.authUser,
+        isSuperAdmin: (state) => !!(state.authUser && state.authUser.is_super_admin),
+        isPlatformModerator: (state) => !!(state.authUser && (state.authUser.is_platform_moderator || state.authUser.is_super_admin)),
         counts: (state) => state.counts,
         ownedPages: (state) => state.ownedPages,
         joinedGroups: (state) => state.joinedGroups,
@@ -43,6 +55,8 @@ export default new Vuex.Store({
         locale: (state) => state.locale,
         isRtl: (state) => state.locale === 'ar',
         darkMode: (state) => state.darkMode,
+        toast: (state) => state.toast,
+        reportModal: (state) => state.reportModal,
     },
     mutations: {
         SET_ME_PAYLOAD(state, payload) {
@@ -66,7 +80,7 @@ export default new Vuex.Store({
             }
         },
         UPDATE_USER(state, user) {
-            state.authUser = user;
+            state.authUser = { ...(state.authUser || {}), ...user };
         },
         SET_COUNTS(state, counts) {
             state.counts = { ...state.counts, ...counts };
@@ -87,8 +101,40 @@ export default new Vuex.Store({
         SET_ACTIVE_CONVERSATION(state, id) {
             state.activeConversationId = id || 0;
         },
+        SET_TOAST(state, toast) {
+            state.toast = toast;
+        },
+        SET_REPORT_MODAL(state, modal) {
+            state.reportModal = modal;
+        },
     },
     actions: {
+        showToast({ commit }, payload) {
+            const toast = typeof payload === 'string'
+                ? { message: payload, type: 'success' }
+                : { message: payload.message, type: payload.type || 'success' };
+            commit('SET_TOAST', toast);
+            if (toastTimeoutId) clearTimeout(toastTimeoutId);
+            toastTimeoutId = setTimeout(() => {
+                commit('SET_TOAST', null);
+            }, 3800);
+        },
+        openReportModal({ commit }, { targetType, targetId, targetTitle = '' }) {
+            commit('SET_REPORT_MODAL', {
+                open: true,
+                targetType,
+                targetId,
+                targetTitle,
+            });
+        },
+        closeReportModal({ commit }) {
+            commit('SET_REPORT_MODAL', {
+                open: false,
+                targetType: 'post',
+                targetId: 0,
+                targetTitle: '',
+            });
+        },
         async fetchMe({ commit }) {
             try {
                 const { data } = await axios.get('/api/me');

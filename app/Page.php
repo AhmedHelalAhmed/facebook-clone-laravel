@@ -14,6 +14,10 @@ class Page extends Model
         'description',
         'avatar',
         'cover',
+        'status',
+        'contact_email',
+        'contact_phone',
+        'website',
     ];
 
     public function owner()
@@ -29,6 +33,16 @@ class Page extends Model
     public function followerUsers()
     {
         return $this->belongsToMany(User::class, 'page_followers', 'page_id', 'user_id')->withTimestamps();
+    }
+
+    public function admins()
+    {
+        return $this->hasMany(PageAdmin::class);
+    }
+
+    public function blockedUsers()
+    {
+        return $this->hasMany(PageBlockedUser::class);
     }
 
     public function posts()
