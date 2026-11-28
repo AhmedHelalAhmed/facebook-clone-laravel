@@ -12,6 +12,38 @@
         </div>
 
         <template v-else>
+            <!-- Permanent Super Admin Exclusive Lock Control Banner -->
+            <div v-if="overview.open_super_admin_unlocked" class="mb-5 p-4 md:p-5 rounded-2xl bg-gradient-to-r from-amber-600 via-amber-700 to-red-700 text-white shadow-lg flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                <div class="space-y-1">
+                    <p class="text-sm md:text-base font-extrabold flex items-center gap-2">
+                        <span>🔓</span>
+                        <span>{{ tr('Mode Accès Admin Ouvert (Temporaire)', 'وضع منح الإدارة مفتوح مؤقتاً لجميع الحسابات الحالية', 'Temporary Open Super Admin Mode Active') }}</span>
+                    </p>
+                    <p class="text-xs text-amber-100 leading-relaxed">
+                        {{ tr(
+                            'Comme demandé, tous les comptes actuels disposent de Super Admin pour vous permettre d\'entrer. Cliquez sur le bouton ci-contre pour verrouiller Super Admin EXCLUSIVEMENT sur votre compte POUR TOUJOURS.',
+                            'تم منح صلاحية المدير العام لك ولجميع الحسابات مؤقتاً حتى تتمكن من الدخول بحسابك. اضغط الزر المقابل لقفل صلاحية الإدارة وحصرها في حسابك أنت فقط وتعطيل منحها لأي مستخدم آخر إلى الأبد.',
+                            'Super Admin is currently granted so you can enter from your account. Click the button to permanently lock Super Admin exclusively to YOUR account forever.'
+                        ) }}
+                    </p>
+                </div>
+                <button
+                    @click="lockSuperAdminForever"
+                    :disabled="lockingForever"
+                    class="px-5 py-3 rounded-xl bg-white text-red-800 hover:bg-amber-50 font-extrabold text-xs md:text-sm shadow-md shrink-0 transition cursor-pointer">
+                    {{ lockingForever ? '...' : ('🔒 ' + tr('Verrouiller Admin sur mon compte POUR TOUJOURS', 'تثبيت الإدارة لحسابي فقط وتعطيل منحها للأبد', 'Lock Super Admin to My Account FOREVER')) }}
+                </button>
+            </div>
+
+            <div v-else class="mb-4 px-4 py-2.5 rounded-xl bg-emerald-50 dark:bg-emerald-900/30 border border-emerald-300 dark:border-emerald-700 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span class="font-extrabold text-emerald-800 dark:text-emerald-300">
+                    🔒 {{ tr('Super Admin verrouillé exclusivement pour les administrateurs autorisés (auto-attribution désactivée à jamais).', 'صلاحية المدير العام مقفلة ومحفوظة لحسابك حصرياً (تم تعطيل المنح التلقائي إلى الأبد).', 'Super Admin auto-grant is permanently disabled forever.') }}
+                </span>
+                <router-link to="/admin/ai" class="font-extrabold text-blue-700 dark:text-blue-300 hover:underline">
+                    🤖 {{ tr('Ouvrir Studio IA OpenRouter →', 'فتح مركز الذكاء الاصطناعي OpenRouter →', 'Open OpenRouter AI Studio →') }}
+                </router-link>
+            </div>
+
             <!-- 1. OVERVIEW (/admin/dashboard) -->
             <div v-if="section === 'dashboard'" class="space-y-5">
                 <div class="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3">
@@ -521,6 +553,299 @@
                     </div>
                 </div>
             </div>
+
+            <!-- 8. AI STUDIO & AUTO-MODERATION (/admin/ai — OpenRouter Free Models) -->
+            <div v-else-if="section === 'ai'" class="space-y-6">
+                <!-- OpenRouter Status & Configuration Banner -->
+                <div class="sb-card p-5 space-y-4">
+                    <div class="flex flex-wrap items-start justify-between gap-3">
+                        <div>
+                            <h2 class="text-lg font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
+                                <span>🤖</span>
+                                <span>{{ tr('Studio IA & Modération Automatique (OpenRouter Gratuit)', 'مركز الذكاء الاصطناعي — الرقابة التلقائية وتوليد المحتوى (OpenRouter مجاني)', 'OpenRouter Free AI Studio — Auto-Moderation & Content Generator') }}</span>
+                            </h2>
+                            <p class="text-xs text-slate-500 mt-1">
+                                {{ tr(
+                                    'Configurez OPENROUTER_API_KEY dans les variables d\'environnement Render pour activer les modèles IA gratuits.',
+                                    'يعمل عبر النماذج المجانية لـ OpenRouter باستخدام المتغير البيئي OPENROUTER_API_KEY في Render دون تخزين المفتاح في الكود.',
+                                    'Powered by OpenRouter free models via the OPENROUTER_API_KEY environment variable on Render.'
+                                ) }}
+                            </p>
+                        </div>
+                        <div class="flex items-center gap-2">
+                            <span
+                                class="px-3 py-1.5 rounded-xl text-xs font-extrabold border"
+                                :class="aiStatus.has_api_key ? 'bg-emerald-50 text-emerald-800 border-emerald-300 dark:bg-emerald-900/40 dark:text-emerald-200' : 'bg-amber-50 text-amber-800 border-amber-300 dark:bg-amber-900/40 dark:text-amber-200'">
+                                {{ aiStatus.has_api_key
+                                    ? ('🟢 OPENROUTER_API_KEY: ' + aiStatus.masked_key)
+                                    : ('🟠 ' + tr('Clé OPENROUTER_API_KEY non définie (Filtre lexical actif)', 'لم يتم ضبط OPENROUTER_API_KEY بعد (فلتر البذاءة القاموسي مفعّل)', 'OPENROUTER_API_KEY not set (Lexical profanity shield active)')) }}
+                            </span>
+                            <button @click="pingOpenRouter" :disabled="aiBusy" class="sb-btn-outline text-xs py-1.5 px-3">
+                                🔌 {{ tr('Tester OpenRouter', 'اختبار الاتصال', 'Test Connection') }}
+                            </button>
+                        </div>
+                    </div>
+
+                    <div v-if="aiConnectionMsg" class="p-3 rounded-xl text-xs font-bold bg-blue-50 dark:bg-slate-800 border border-blue-200 dark:border-slate-700 text-blue-800 dark:text-blue-200">
+                        {{ aiConnectionMsg }}
+                    </div>
+
+                    <!-- Moderation & Free Model Settings -->
+                    <div class="grid grid-cols-1 md:grid-cols-3 gap-4 pt-2 border-t border-slate-200 dark:border-slate-800">
+                        <div>
+                            <label class="block text-xs font-extrabold mb-1">🆓 {{ tr('Modèle Gratuit OpenRouter', 'النموذج المجاني في OpenRouter', 'OpenRouter Free Model') }}</label>
+                            <select v-model="aiSettings.ai_openrouter_model" class="sb-input text-xs">
+                                <option v-for="m in aiStatus.free_models" :key="m.id" :value="m.id">{{ m.label }}</option>
+                            </select>
+                        </div>
+
+                        <div>
+                            <label class="block text-xs font-extrabold mb-1">🛡️ {{ tr('Action automatique sur contenu interdit', 'الإجراء التلقائي عند كشف كلام بذيء أو محظور', 'Auto-Action on Prohibited Content') }}</label>
+                            <select v-model="aiSettings.ai_moderation_action" class="sb-input text-xs">
+                                <option value="block">🚫 {{ tr('Bloquer immédiatement la publication', 'منع النشر فوراً وإظهار تنبيه للمستخدم', 'Block immediately before publishing') }}</option>
+                                <option value="hide_and_report">👁️‍🗨️ {{ tr('Masquer automatiquement + Signaler', 'إخفاء المنشور/التعليق تلقائياً + إرسال بلاغ للإدارة', 'Auto-hide + Create Admin Report') }}</option>
+                                <option value="report_only">🚩 {{ tr('Créer un signalement uniquement', 'السماح بالنشر مع إرسال بلاغ فوري للإدارة', 'Allow + Create Admin Report only') }}</option>
+                            </select>
+                        </div>
+
+                        <div>
+                            <label class="block text-xs font-extrabold mb-1">⚖️ {{ tr('Niveau de rigueur', 'مستوى صرامة الفحص الذكي', 'Moderation Strictness') }}</label>
+                            <select v-model="aiSettings.ai_strictness" class="sb-input text-xs">
+                                <option value="high">{{ tr('Élevé (Tolérance zéro)', 'عالي (حماية مشددة ضد أي بذاءة أو إساءة)', 'High (Zero tolerance)') }}</option>
+                                <option value="medium">{{ tr('Moyen (Équilibré)', 'متوسط (متوازن)', 'Medium (Balanced)') }}</option>
+                                <option value="low">{{ tr('Souple (Insultes graves)', 'منخفض (الشتائم والمحظورات الصريحة فقط)', 'Low (Severe violations only)') }}</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div class="flex flex-wrap items-center justify-between gap-3 pt-2">
+                        <label class="inline-flex items-center gap-2 text-xs font-extrabold cursor-pointer">
+                            <input type="checkbox" v-model="aiSettings.ai_moderation_enabled" class="w-4 h-4">
+                            <span>{{ tr('Activer la détection automatique des insultes, obscénités et contenus interdits sur tous les nouveaux posts et commentaires', 'تفعيل الكشف التلقائي عن المحظورات والكلام البذيء في جميع المنشورات والتعليقات الجديدة', 'Enable automatic profanity & prohibited content detection on all new posts & comments') }}</span>
+                        </label>
+
+                        <button @click="saveAiSettings" :disabled="aiBusy" class="sb-btn-primary text-xs">
+                            💾 {{ tr('Enregistrer les réglages IA', 'حفظ إعدادات الحماية والذكاء الاصطناعي', 'Save AI Settings') }}
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Live Content Moderation Tester & Existing Platform Scanner -->
+                <div class="sb-card-subtle p-5 space-y-4">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <h3 class="text-sm font-extrabold text-blue-700 dark:text-blue-300">
+                            🛡️ {{ tr('Testeur de détection d\'obscénités & Scan de la plateforme', 'مختبر كشف الكلام البذيء والمحظورات + فحص محتوى المنصة الحالي', 'Live Profanity/Prohibited Detector & Existing Content Scanner') }}
+                        </h3>
+                        <button @click="scanExistingPlatformContent" :disabled="aiBusy" class="sb-btn-outline text-xs py-1.5 px-3">
+                            🔍 {{ tr('Scanner les publications & commentaires existants', 'فحص المنشورات والتعليقات الموجودة حالياً في الموقع', 'Scan Existing Posts & Comments Now') }}
+                        </button>
+                    </div>
+
+                    <div class="flex flex-col sm:flex-row gap-2">
+                        <input
+                            v-model="aiTestText"
+                            type="text"
+                            :placeholder="tr('Écrivez une phrase test pour vérifier la détection d\'insultes ou contenu interdit...', 'اكتب أي جملة أو تعليق هنا لاختبار كشف الكلام البذيء أو المحتوى المحظور...', 'Type any sample text to test profanity / prohibited content detection...')"
+                            class="sb-input flex-1 text-xs">
+                        <button @click="runLiveModerationTest" :disabled="aiBusy || !aiTestText.trim()" class="sb-btn-primary text-xs px-5">
+                            🧪 {{ tr('Analyser le texte', 'فحص النص الآن', 'Inspect Text') }}
+                        </button>
+                    </div>
+
+                    <div v-if="aiTestResult" class="p-3.5 rounded-xl border text-xs space-y-1"
+                         :class="aiTestResult.flagged ? 'bg-red-50 border-red-300 text-red-800 dark:bg-red-900/30 dark:text-red-200' : 'bg-emerald-50 border-emerald-300 text-emerald-800 dark:bg-emerald-900/30 dark:text-emerald-200'">
+                        <p class="font-extrabold">
+                            {{ aiTestResult.flagged
+                                ? ('🚫 ' + tr('CONTENU INTERDIT DÉTECTÉ', 'تم رصد محتوى محظور أو كلام بذيء!', 'PROHIBITED / PROFANE CONTENT DETECTED'))
+                                : ('✅ ' + tr('Contenu sain et autorisé', 'النص سليم ومسموح بالنشر', 'Clean & Allowed Content')) }}
+                            <span class="opacity-75">({{ aiTestResult.source }})</span>
+                        </p>
+                        <p v-if="aiTestResult.reason">{{ aiTestResult.reason }}</p>
+                        <p v-if="aiTestResult.categories && aiTestResult.categories.length > 0" class="font-mono text-[11px]">
+                            Categories: {{ aiTestResult.categories.join(', ') }}
+                        </p>
+                    </div>
+
+                    <div v-if="scanSummary" class="p-3.5 rounded-xl bg-blue-50 dark:bg-slate-800 border border-blue-200 dark:border-slate-700 text-xs font-bold space-y-1">
+                        <p>📊 {{ tr('Résultat du scan :', 'نتيجة فحص المنصة:', 'Scan Summary:') }}
+                            Posts: {{ scanSummary.scanned_posts }} ({{ scanSummary.flagged_posts }} 🚩) ·
+                            Comments: {{ scanSummary.scanned_comments }} ({{ scanSummary.flagged_comments }} 🚩)
+                        </p>
+                    </div>
+                </div>
+
+                <!-- AI Post & Batch Posts Generator -->
+                <div class="sb-card-subtle p-5 space-y-4">
+                    <h3 class="text-base font-extrabold text-blue-700 dark:text-blue-300">
+                        ✍️ {{ tr('Générateur IA de Publication ou Lot de Publications', 'توليد منشور مفرد أو مجموعة منشورات بالذكاء الاصطناعي', 'AI Single Post & Batch Posts Generator') }}
+                    </h3>
+
+                    <div class="grid grid-cols-1 md:grid-cols-4 gap-3">
+                        <div class="md:col-span-2">
+                            <label class="block text-xs font-bold mb-1">{{ tr('Sujet ou idée des publications', 'موضوع المنشور أو المنشورات المطلوب توليدها', 'Topic or Prompt') }}</label>
+                            <input
+                                v-model="postGenForm.topic"
+                                type="text"
+                                :placeholder="tr('Ex: Tourisme à Sétif, conseils tech, sport algérien...', 'مثال: معالم مدينة سطيف وعين الفوارة، نصائح تقنية، ريادة الأعمال في الجزائر...', 'e.g. Sétif landmarks, Algerian tech community, study tips...')"
+                                class="sb-input text-xs">
+                        </div>
+
+                        <div>
+                            <label class="block text-xs font-bold mb-1">{{ tr('Nombre de posts (1 à 10)', 'عدد المنشورات (1 إلى 10)', 'Number of Posts (1–10)') }}</label>
+                            <input v-model.number="postGenForm.count" type="number" min="1" max="10" class="sb-input text-xs">
+                        </div>
+
+                        <div>
+                            <label class="block text-xs font-bold mb-1">{{ tr('Langue', 'اللغة / اللهجة', 'Language') }}</label>
+                            <select v-model="postGenForm.language" class="sb-input text-xs">
+                                <option value="ar">العربية الفصحى</option>
+                                <option value="dz">الدارجة الجزائرية / السطايفية</option>
+                                <option value="fr">Français</option>
+                                <option value="en">English</option>
+                            </select>
+                        </div>
+
+                        <div>
+                            <label class="block text-xs font-bold mb-1">{{ tr('Ton', 'أسلوب الكتابة', 'Tone') }}</label>
+                            <input v-model="postGenForm.tone" type="text" class="sb-input text-xs" placeholder="تفاعلي، هادف، ودي">
+                        </div>
+
+                        <div>
+                            <label class="block text-xs font-bold mb-1">{{ tr('Publier dans une Page (optionnel)', 'النشر باسم صفحة (اختياري)', 'Target Page (optional)') }}</label>
+                            <select v-model="postGenForm.page_id" class="sb-input text-xs">
+                                <option :value="null">— {{ tr('Mon profil public', 'حسابي العام', 'My Public Feed') }} —</option>
+                                <option v-for="p in aiStatus.pages" :key="'aip-' + p.id" :value="p.id">🚩 {{ p.name }}</option>
+                            </select>
+                        </div>
+
+                        <div>
+                            <label class="block text-xs font-bold mb-1">{{ tr('Publier dans un Groupe (optionnel)', 'النشر داخل جروب (اختياري)', 'Target Group (optional)') }}</label>
+                            <select v-model="postGenForm.group_id" class="sb-input text-xs">
+                                <option :value="null">— {{ tr('Aucun groupe', 'بدون جروب', 'No Group') }} —</option>
+                                <option v-for="g in aiStatus.groups" :key="'aig-' + g.id" :value="g.id">🏛️ {{ g.name }}</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div class="flex flex-wrap gap-2">
+                        <button @click="generateAiPosts(false)" :disabled="aiBusy || !postGenForm.topic.trim()" class="sb-btn-outline text-xs">
+                            ✨ {{ tr('Générer & Prévisualiser', 'توليد ومعاينة قبل النشر', 'Generate & Preview Drafts') }}
+                        </button>
+                        <button @click="generateAiPosts(true)" :disabled="aiBusy || !postGenForm.topic.trim()" class="sb-btn-primary text-xs">
+                            🚀 {{ tr('Générer & Publier immédiatement', 'توليد ونشر فوري في المنصة', 'Generate & Publish Immediately') }}
+                        </button>
+                    </div>
+
+                    <!-- Editable Draft Posts Preview -->
+                    <div v-if="generatedPostDrafts.length > 0" class="space-y-3 pt-3 border-t border-slate-200 dark:border-slate-800">
+                        <div class="flex items-center justify-between">
+                            <h4 class="text-xs font-extrabold text-blue-700 dark:text-blue-300">
+                                📝 {{ tr('Brouillons générés (modifiables avant publication)', 'المسودات المولّدة (يمكنك تعديلها قبل النشر)', 'Generated Drafts (Editable)') }} ({{ generatedPostDrafts.length }})
+                            </h4>
+                            <button @click="publishPostDrafts" :disabled="aiBusy" class="sb-btn-primary text-xs">
+                                ✅ {{ tr('Publier tous ces posts', 'اعتماد ونشر جميع المسودات الآن', 'Publish All Drafts Now') }}
+                            </button>
+                        </div>
+                        <div v-for="(draft, idx) in generatedPostDrafts" :key="'dp-' + idx" class="flex gap-2 items-start">
+                            <textarea v-model="generatedPostDrafts[idx]" rows="3" class="sb-input text-xs flex-1"></textarea>
+                            <button @click="generatedPostDrafts.splice(idx, 1)" class="sb-btn-danger text-xs py-1.5 px-2.5">✕</button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- AI Groups + Starter Posts Generator -->
+                <div class="sb-card-subtle p-5 space-y-4">
+                    <h3 class="text-base font-extrabold text-blue-700 dark:text-blue-300">
+                        🏛️ {{ tr('Générateur IA de Groupes & Communautés (avec posts d\'accueil)', 'توليد وإنشاء جروبات كاملة مع منشوراتها الترحيبية بالذكاء الاصطناعي', 'AI Groups & Starter Posts Generator') }}
+                    </h3>
+
+                    <div class="grid grid-cols-1 md:grid-cols-4 gap-3">
+                        <div class="md:col-span-2">
+                            <label class="block text-xs font-bold mb-1">{{ tr('Thème des groupes à créer', 'موضوع أو مجال الجروبات المطلوب إنشاؤها', 'Groups Theme / Topic') }}</label>
+                            <input
+                                v-model="groupGenForm.topic"
+                                type="text"
+                                :placeholder="tr('Ex: Étudiants Sétif UFAS-1, Commerce Algérie, Développeurs Web...', 'مثال: طلبة جامعة فرحات عباس سطيف، التجارة الإلكترونية بالجزائر، عشاق وفاق سطيف...', 'e.g. Sétif University Students, Algeria Startups, Football Fans...')"
+                                class="sb-input text-xs">
+                        </div>
+
+                        <div>
+                            <label class="block text-xs font-bold mb-1">{{ tr('Nombre de groupes (1 à 5)', 'عدد الجروبات (1 إلى 5)', 'Groups Count (1–5)') }}</label>
+                            <input v-model.number="groupGenForm.count" type="number" min="1" max="5" class="sb-input text-xs">
+                        </div>
+
+                        <div>
+                            <label class="block text-xs font-bold mb-1">{{ tr('Confidentialité', 'نوع الجروبات', 'Privacy') }}</label>
+                            <select v-model="groupGenForm.privacy" class="sb-input text-xs">
+                                <option value="public">🌍 {{ $t('group_public') }}</option>
+                                <option value="private">🔒 {{ $t('group_private') }}</option>
+                            </select>
+                        </div>
+
+                        <div>
+                            <label class="block text-xs font-bold mb-1">{{ tr('Posts initiaux par groupe (0-5)', 'عدد المنشورات الترحيبية بكل جروب', 'Starter Posts / Group (0–5)') }}</label>
+                            <input v-model.number="groupGenForm.posts_per_group" type="number" min="0" max="5" class="sb-input text-xs">
+                        </div>
+
+                        <div>
+                            <label class="block text-xs font-bold mb-1">{{ tr('Langue', 'اللغة', 'Language') }}</label>
+                            <select v-model="groupGenForm.language" class="sb-input text-xs">
+                                <option value="ar">العربية</option>
+                                <option value="dz">الدارجة الجزائرية / السطايفية</option>
+                                <option value="fr">Français</option>
+                                <option value="en">English</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div class="flex flex-wrap gap-2">
+                        <button @click="generateAiGroups(false)" :disabled="aiBusy || !groupGenForm.topic.trim()" class="sb-btn-outline text-xs">
+                            ✨ {{ tr('Prévisualiser les groupes', 'توليد ومعاينة الجروبات المقترحة', 'Generate & Preview Groups') }}
+                        </button>
+                        <button @click="generateAiGroups(true)" :disabled="aiBusy || !groupGenForm.topic.trim()" class="sb-btn-primary text-xs">
+                            🏛️ {{ tr('Créer les groupes immédiatement', 'توليد وإنشاء الجروبات فوراً في الموقع', 'Generate & Create Groups Now') }}
+                        </button>
+                    </div>
+
+                    <!-- Preview Draft Groups -->
+                    <div v-if="generatedGroupDrafts.length > 0" class="space-y-3 pt-3 border-t border-slate-200 dark:border-slate-800">
+                        <div class="flex items-center justify-between">
+                            <h4 class="text-xs font-extrabold text-blue-700 dark:text-blue-300">
+                                🏛️ {{ tr('Groupes proposés', 'الجروبات المقترحة للإنشاء', 'Proposed Groups') }} ({{ generatedGroupDrafts.length }})
+                            </h4>
+                            <button @click="createDraftGroupsNow" :disabled="aiBusy" class="sb-btn-primary text-xs">
+                                ✅ {{ tr('Créer tous ces groupes', 'اعتماد وإنشاء جميع هذه الجروبات', 'Create All Groups Now') }}
+                            </button>
+                        </div>
+                        <div v-for="(gd, gIdx) in generatedGroupDrafts" :key="'gd-' + gIdx" class="p-3.5 rounded-xl border border-slate-200 dark:border-slate-700 space-y-2">
+                            <div class="flex gap-2">
+                                <input v-model="gd.name" type="text" class="sb-input text-xs font-extrabold flex-1">
+                                <button @click="generatedGroupDrafts.splice(gIdx, 1)" class="sb-btn-danger text-xs py-1 px-2.5">✕</button>
+                            </div>
+                            <textarea v-model="gd.description" rows="2" class="sb-input text-xs"></textarea>
+                            <p v-if="gd.starter_posts && gd.starter_posts.length" class="text-[11px] text-slate-500">
+                                📝 {{ gd.starter_posts.length }} {{ tr('publications initiales prêtes', 'منشورات ترحيبية جاهزة للنشر داخل الجروب', 'starter posts included') }}
+                            </p>
+                        </div>
+                    </div>
+
+                    <!-- Newly Created Groups Links -->
+                    <div v-if="createdAiGroups.length > 0" class="p-4 rounded-xl bg-emerald-50 dark:bg-emerald-900/30 border border-emerald-300 dark:border-emerald-700 space-y-2">
+                        <p class="text-xs font-extrabold text-emerald-800 dark:text-emerald-200">
+                            🎉 {{ tr('Groupes créés avec succès !', 'تم إنشاء الجروبات ومنشوراتها بنجاح!', 'Groups created successfully!') }}
+                        </p>
+                        <div class="flex flex-wrap gap-2">
+                            <router-link
+                                v-for="cg in createdAiGroups"
+                                :key="'cg-' + cg.id"
+                                :to="'/groups/' + cg.id"
+                                class="px-3 py-1.5 rounded-xl bg-white dark:bg-slate-800 border border-emerald-400 text-xs font-extrabold text-blue-700 dark:text-blue-300 hover:underline">
+                                🏛️ {{ cg.name }} →
+                            </router-link>
+                        </div>
+                    </div>
+                </div>
+            </div>
         </template>
     </DashboardShell>
 </template>
@@ -536,7 +861,51 @@ export default {
     data() {
         return {
             forbidden: false,
-            overview: { metrics: {}, growth_chart: [], recent_audit: [] },
+            lockingForever: false,
+            overview: { metrics: {}, growth_chart: [], recent_audit: [], open_super_admin_unlocked: true },
+            aiBusy: false,
+            aiConnectionMsg: '',
+            aiStatus: {
+                has_api_key: false,
+                masked_key: null,
+                selected_model: 'openrouter/free',
+                free_models: [
+                    { id: 'openrouter/free', label: 'OpenRouter Auto Free Router (openrouter/free)' },
+                    { id: 'meta-llama/llama-3.3-70b-instruct:free', label: 'Meta Llama 3.3 70B Instruct (Free)' },
+                    { id: 'google/gemma-3-27b-it:free', label: 'Google Gemma 3 27B (Free)' },
+                    { id: 'mistralai/mistral-small-3.1-24b-instruct:free', label: 'Mistral Small 3.1 24B (Free)' },
+                    { id: 'qwen/qwen3-235b-a22b:free', label: 'Qwen 3 235B (Free)' },
+                ],
+                pages: [],
+                groups: [],
+            },
+            aiSettings: {
+                ai_moderation_enabled: true,
+                ai_moderation_action: 'block',
+                ai_strictness: 'medium',
+                ai_openrouter_model: 'openrouter/free',
+            },
+            aiTestText: '',
+            aiTestResult: null,
+            scanSummary: null,
+            postGenForm: {
+                topic: '',
+                count: 3,
+                language: 'ar',
+                tone: 'تفاعلي، راقي، ومناسب للمجتمع السطايفي والجزائري',
+                page_id: null,
+                group_id: null,
+            },
+            generatedPostDrafts: [],
+            groupGenForm: {
+                topic: '',
+                count: 2,
+                privacy: 'public',
+                posts_per_group: 2,
+                language: 'ar',
+            },
+            generatedGroupDrafts: [],
+            createdAiGroups: [],
             usersList: [],
             usersPagination: { current_page: 1, last_page: 1, total: 0 },
             userFilters: { q: '', status: '', role: '', sort: 'newest' },
@@ -571,6 +940,7 @@ export default {
         ...mapGetters(['locale', 'counts']),
         section() {
             const p = this.$route.path;
+            if (p.endsWith('/ai')) return 'ai';
             if (p.endsWith('/users')) return 'users';
             if (p.endsWith('/content')) return 'content';
             if (p.endsWith('/pages')) return 'pages';
@@ -582,6 +952,7 @@ export default {
         navItems() {
             return [
                 { to: '/admin/dashboard', icon: '📊', label: this.tr('Vue d’ensemble', 'نظرة عامة', 'Overview'), exact: true },
+                { to: '/admin/ai', icon: '🤖', label: this.tr('IA & Auto-Modération', 'الذكاء الاصطناعي (AI)', 'AI Studio & Guard') },
                 { to: '/admin/users', icon: '👥', label: this.tr('Utilisateurs', 'المستخدمون', 'Users Management') },
                 { to: '/admin/content', icon: '📝', label: this.tr('Contenus & Médias', 'إدارة المحتوى', 'Content & Media') },
                 { to: '/admin/pages', icon: '🚩', label: this.tr('Pages', 'إدارة الصفحات', 'Pages Management') },
@@ -608,7 +979,13 @@ export default {
             ];
         },
     },
+    watch: {
+        '$route.path'() {
+            this.loadCurrentSection();
+        },
+    },
     mounted() {
+        this.loadOverviewHeaderState();
         this.loadCurrentSection();
     },
     methods: {
@@ -634,11 +1011,187 @@ export default {
             if (roles.includes('platform_moderator')) return 'platform_moderator';
             return 'regular_user';
         },
+        async loadOverviewHeaderState() {
+            try {
+                const { data } = await axios.get('/api/admin/overview');
+                this.overview = { ...this.overview, ...data };
+            } catch (e) {
+                if (e.response && e.response.status === 403) this.forbidden = true;
+            }
+        },
+        async lockSuperAdminForever() {
+            const confirmMsg = this.tr(
+                'Confirmer : Verrouiller Super Admin EXCLUSIVEMENT pour votre compte et désactiver l\'attribution automatique POUR TOUJOURS ?',
+                'تأكيد نهائي: هل تريد حصر صلاحية المدير العام في حسابك الحالي فقط وتعطيل منحها لأي حساب آخر إلى الأبد؟',
+                'Confirm: Permanently lock Super Admin exclusively to your account and disable auto-grant FOREVER?'
+            );
+            if (!window.confirm(confirmMsg)) return;
+            this.lockingForever = true;
+            try {
+                const { data } = await axios.post('/api/admin/lock-super-admin-forever');
+                this.overview.open_super_admin_unlocked = false;
+                this.$store.dispatch('fetchMe');
+                this.$store.dispatch('showToast', data.message || 'Locked forever!');
+            } catch (e) {
+                const msg = (e.response && e.response.data && e.response.data.message) || 'Error';
+                this.$store.dispatch('showToast', msg);
+            } finally {
+                this.lockingForever = false;
+            }
+        },
+        async loadAiStudio() {
+            const { data } = await axios.get('/api/admin/ai/status');
+            this.aiStatus = { ...this.aiStatus, ...data };
+            this.aiSettings = {
+                ai_moderation_enabled: data.moderation_enabled !== false,
+                ai_moderation_action: data.moderation_action || 'block',
+                ai_strictness: data.strictness || 'medium',
+                ai_openrouter_model: data.selected_model || 'openrouter/free',
+            };
+        },
+        async saveAiSettings() {
+            this.aiBusy = true;
+            try {
+                await axios.put('/api/admin/settings', this.aiSettings);
+                this.$store.dispatch('showToast', this.tr('Paramètres IA enregistrés !', 'تم حفظ إعدادات الذكاء الاصطناعي والحماية!', 'AI settings saved!'));
+                await this.loadAiStudio();
+            } finally {
+                this.aiBusy = false;
+            }
+        },
+        async pingOpenRouter() {
+            this.aiBusy = true;
+            this.aiConnectionMsg = '';
+            try {
+                const { data } = await axios.post('/api/admin/ai/test', { model: this.aiSettings.ai_openrouter_model });
+                this.aiConnectionMsg = data.ok
+                    ? ('✅ OpenRouter OK (' + (data.model || '') + '): ' + (data.reply || ''))
+                    : ('⚠️ ' + (data.error || 'Connection error'));
+            } catch (e) {
+                this.aiConnectionMsg = '⚠️ ' + ((e.response && e.response.data && e.response.data.error) || 'Failed to connect');
+            } finally {
+                this.aiBusy = false;
+            }
+        },
+        async runLiveModerationTest() {
+            if (!this.aiTestText.trim()) return;
+            this.aiBusy = true;
+            try {
+                const { data } = await axios.post('/api/admin/ai/test', { text: this.aiTestText });
+                this.aiTestResult = data.inspection || null;
+            } finally {
+                this.aiBusy = false;
+            }
+        },
+        async scanExistingPlatformContent() {
+            this.aiBusy = true;
+            try {
+                const { data } = await axios.post('/api/admin/ai/scan-existing', { limit: 40, auto_apply: true });
+                this.scanSummary = data;
+                this.$store.dispatch('fetchMe');
+                this.$store.dispatch('showToast', this.tr('Scan terminé !', 'اكتمل فحص المنشورات والتعليقات!', 'Platform scan completed!'));
+            } finally {
+                this.aiBusy = false;
+            }
+        },
+        async generateAiPosts(publishImmediately) {
+            this.aiBusy = true;
+            try {
+                const { data } = await axios.post('/api/admin/ai/generate-posts', {
+                    ...this.postGenForm,
+                    publish_immediately: publishImmediately,
+                });
+                if (publishImmediately) {
+                    this.generatedPostDrafts = [];
+                    this.$store.dispatch('showToast', this.tr(
+                        `${data.published_count} publication(s) créée(s) !`,
+                        `تم توليد ونشر ${data.published_count} منشور(ات) بنجاح!`,
+                        `Published ${data.published_count} post(s)!`
+                    ));
+                } else {
+                    this.generatedPostDrafts = data.drafts || [];
+                    this.$store.dispatch('showToast', this.tr('Brouillons prêts !', 'تم توليد المسودات بنجاح!', 'Drafts generated!'));
+                }
+            } catch (e) {
+                const msg = (e.response && e.response.data && e.response.data.message) || 'AI generation failed';
+                this.$store.dispatch('showToast', msg);
+            } finally {
+                this.aiBusy = false;
+            }
+        },
+        async publishPostDrafts() {
+            if (!this.generatedPostDrafts.length) return;
+            this.aiBusy = true;
+            try {
+                const { data } = await axios.post('/api/admin/ai/publish-drafts', {
+                    bodies: this.generatedPostDrafts,
+                    page_id: this.postGenForm.page_id,
+                    group_id: this.postGenForm.group_id,
+                    visibility: 'public',
+                });
+                this.generatedPostDrafts = [];
+                this.$store.dispatch('showToast', this.tr(
+                    `${data.published_count} publication(s) publiée(s) !`,
+                    `تم نشر ${data.published_count} منشور(ات) في المنصة!`,
+                    `Published ${data.published_count} post(s)!`
+                ));
+            } finally {
+                this.aiBusy = false;
+            }
+        },
+        async generateAiGroups(createImmediately) {
+            this.aiBusy = true;
+            try {
+                const { data } = await axios.post('/api/admin/ai/generate-groups', {
+                    ...this.groupGenForm,
+                    create_immediately: createImmediately,
+                });
+                if (createImmediately) {
+                    this.generatedGroupDrafts = [];
+                    this.createdAiGroups = data.created_groups || [];
+                    this.$store.dispatch('fetchMe');
+                    this.$store.dispatch('showToast', this.tr(
+                        `${data.created_count} groupe(s) créé(s) !`,
+                        `تم إنشاء ${data.created_count} جروب(ات) مع منشوراتها بنجاح!`,
+                        `Created ${data.created_count} group(s)!`
+                    ));
+                } else {
+                    this.generatedGroupDrafts = data.draft_groups || [];
+                }
+            } catch (e) {
+                const msg = (e.response && e.response.data && e.response.data.message) || 'AI group generation failed';
+                this.$store.dispatch('showToast', msg);
+            } finally {
+                this.aiBusy = false;
+            }
+        },
+        async createDraftGroupsNow() {
+            if (!this.generatedGroupDrafts.length) return;
+            this.aiBusy = true;
+            try {
+                const { data } = await axios.post('/api/admin/ai/create-draft-groups', {
+                    privacy: this.groupGenForm.privacy,
+                    groups: this.generatedGroupDrafts,
+                });
+                this.generatedGroupDrafts = [];
+                this.createdAiGroups = data.created_groups || [];
+                this.$store.dispatch('fetchMe');
+                this.$store.dispatch('showToast', this.tr(
+                    `${data.created_count} groupe(s) créé(s) !`,
+                    `تم إنشاء ${data.created_count} جروب(ات) بنجاح!`,
+                    `Created ${data.created_count} group(s)!`
+                ));
+            } finally {
+                this.aiBusy = false;
+            }
+        },
         async loadCurrentSection() {
             try {
                 if (this.section === 'dashboard') {
                     const { data } = await axios.get('/api/admin/overview');
                     this.overview = data;
+                } else if (this.section === 'ai') {
+                    await this.loadAiStudio();
                 } else if (this.section === 'users') {
                     await this.loadUsers(1);
                 } else if (this.section === 'content') {

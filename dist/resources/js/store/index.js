@@ -14,7 +14,7 @@ function applyDomPreferences(locale, darkMode) {
     }
 }
 
-const savedLocale = localStorage.getItem('setifbook_locale') || 'fr';
+const savedLocale = localStorage.getItem('setifbook_locale') || 'ar';
 const savedDark = localStorage.getItem('setifbook_dark') === '1';
 applyDomPreferences(savedLocale, savedDark);
 

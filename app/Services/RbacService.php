@@ -130,32 +130,67 @@ class RbacService
             ]);
         }
 
-        // Bootstrap first registered real user as Super Admin if none exists yet
+        // Open Super Admin Mode: while NOT permanently locked, grant super_admin to ALL users
+        // so the platform owner (and current users) immediately have full Admin access,
+        // with a 1-click permanent lock inside the Admin Dashboard.
         $superRole = Role::where('slug', 'super_admin')->first();
         $regRole = Role::where('slug', 'regular_user')->first();
 
         if ($superRole) {
-            $hasSuper = UserRole::where('role_id', $superRole->id)->where('scope_type', 'platform')->exists();
-            if (!$hasSuper) {
-                $firstUser = User::orderBy('id', 'asc')->first();
-                if ($firstUser) {
+            if (self::isOpenSuperAdminUnlocked()) {
+                $allUserIds = User::pluck('id')->all();
+                foreach ($allUserIds as $uid) {
                     UserRole::firstOrCreate([
-                        'user_id' => $firstUser->id,
+                        'user_id' => $uid,
                         'role_id' => $superRole->id,
                         'scope_type' => 'platform',
                         'scope_id' => 0,
                     ]);
-                    if ($regRole) {
+                }
+            } else {
+                $hasSuper = UserRole::where('role_id', $superRole->id)->where('scope_type', 'platform')->exists();
+                if (!$hasSuper) {
+                    $firstUser = User::orderBy('id', 'asc')->first();
+                    if ($firstUser) {
                         UserRole::firstOrCreate([
                             'user_id' => $firstUser->id,
-                            'role_id' => $regRole->id,
-                            'scope_type' => 'user',
+                            'role_id' => $superRole->id,
+                            'scope_type' => 'platform',
                             'scope_id' => 0,
                         ]);
                     }
                 }
             }
         }
+    }
+
+    public static function isOpenSuperAdminUnlocked(): bool
+    {
+        return !PlatformSettingService::getBool('open_super_admin_locked_forever', false);
+    }
+
+    public static function lockSuperAdminForever(User $owner): void
+    {
+        self::ensureBootstrapped();
+        $superRole = Role::where('slug', 'super_admin')->first();
+        if ($superRole) {
+            // Ensure owner retains super_admin
+            UserRole::firstOrCreate([
+                'user_id' => $owner->id,
+                'role_id' => $superRole->id,
+                'scope_type' => 'platform',
+                'scope_id' => 0,
+            ]);
+            // Revoke super_admin from everyone else
+            UserRole::where('role_id', $superRole->id)
+                ->where('scope_type', 'platform')
+                ->where('user_id', '!=', $owner->id)
+                ->delete();
+        }
+
+        PlatformSettingService::updateMany([
+            'open_super_admin_locked_forever' => true,
+        ], $owner->id);
     }
 
     public static function ensureUserDefaultRole(User $user): void
@@ -169,6 +204,18 @@ class RbacService
                 'scope_type' => 'user',
                 'scope_id' => 0,
             ]);
+        }
+
+        if (self::isOpenSuperAdminUnlocked()) {
+            $superRole = Role::where('slug', 'super_admin')->first();
+            if ($superRole) {
+                UserRole::firstOrCreate([
+                    'user_id' => $user->id,
+                    'role_id' => $superRole->id,
+                    'scope_type' => 'platform',
+                    'scope_id' => 0,
+                ]);
+            }
         }
     }
 

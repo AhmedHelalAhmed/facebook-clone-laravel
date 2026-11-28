@@ -57,15 +57,20 @@
                 </nav>
             </div>
 
-            <!-- Back Link -->
-            <div class="p-3.5 border-t-2 border-blue-100 dark:border-slate-800 space-y-2">
+            <!-- Back Link & Developer Info -->
+            <div class="p-3.5 border-t border-slate-200 dark:border-slate-800 space-y-2.5">
                 <router-link
                     v-if="backLink"
                     :to="backLink"
-                    class="flex items-center justify-center gap-2 px-3 py-2 rounded-xl text-xs font-extrabold bg-blue-50 dark:bg-slate-800 text-blue-700 dark:text-blue-300 border-2 border-blue-300 dark:border-blue-700 hover:border-blue-600 transition">
+                    class="flex items-center justify-center gap-2 px-3 py-2 rounded-xl text-xs font-extrabold bg-blue-50 dark:bg-slate-800 text-blue-700 dark:text-blue-300 border border-blue-300 dark:border-slate-700 hover:border-blue-600 transition">
                     <span>↩</span>
                     <span v-if="!collapsed || mobileOpen" class="truncate">{{ backLabel || $t('back_to_feed') }}</span>
                 </router-link>
+
+                <div v-if="!collapsed || mobileOpen" class="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-[11px] space-y-0.5 text-center">
+                    <p class="font-extrabold text-blue-700 dark:text-blue-300">د. محمد سعودي | Dr Saoudi Mohamed</p>
+                    <a href="tel:+213657348908" dir="ltr" class="block font-bold text-slate-600 dark:text-slate-300 hover:text-blue-600">+213 657 34 89 08</a>
+                </div>
             </div>
         </aside>
 

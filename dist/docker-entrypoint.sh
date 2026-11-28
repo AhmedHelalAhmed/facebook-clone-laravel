@@ -120,6 +120,10 @@ fi
     [ -n "${DB_SSLMODE:-}" ] && printf 'export DB_SSLMODE=%q\n' "$DB_SSLMODE"
     [ -n "${MYSQL_ATTR_SSL_CA:-}" ] && printf 'export MYSQL_ATTR_SSL_CA=%q\n' "$MYSQL_ATTR_SSL_CA"
     [ -n "${APP_KEY:-}" ] && printf 'export APP_KEY=%q\n' "$APP_KEY"
+    [ -n "${OPENROUTER_API_KEY:-}" ] && printf 'export OPENROUTER_API_KEY=%q\n' "$OPENROUTER_API_KEY"
+    [ -n "${OPENROUTER_KEY:-}" ] && printf 'export OPENROUTER_KEY=%q\n' "$OPENROUTER_KEY"
+    [ -n "${AI_API_KEY:-}" ] && printf 'export AI_API_KEY=%q\n' "$AI_API_KEY"
+    [ -n "${OPENROUTER_MODEL:-}" ] && printf 'export OPENROUTER_MODEL=%q\n' "$OPENROUTER_MODEL"
 } >> /etc/apache2/envvars
 
 # 6. Run package discovery

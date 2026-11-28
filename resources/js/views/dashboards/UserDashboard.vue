@@ -7,6 +7,22 @@
 
         <!-- 1. OVERVIEW (/dashboard) -->
         <div v-if="section === 'overview'" class="space-y-5">
+            <!-- Direct Super Admin & AI Studio Shortcut -->
+            <div v-if="isSuperAdmin" class="p-4 rounded-2xl bg-gradient-to-r from-blue-700 via-blue-800 to-amber-700 text-white flex flex-wrap items-center justify-between gap-3 shadow-md">
+                <div>
+                    <p class="text-sm font-extrabold">👑 {{ tr('Accès Super Administrateur Activé', 'صلاحية المدير العام (Super Admin) مفعّلة لحسابك', 'Super Admin Access Enabled') }}</p>
+                    <p class="text-xs text-blue-100">{{ tr('Gérez la plateforme, verrouillez l\'accès admin et utilisez les outils IA OpenRouter.', 'يمكنك إدارة المنصة بالكامل، تثبيت الإدارة لحسابك للأبد، واستخدام أدوات الذكاء الاصطناعي OpenRouter.', 'Manage the platform, lock Super Admin to your account forever, and use OpenRouter AI tools.') }}</p>
+                </div>
+                <div class="flex flex-wrap gap-2">
+                    <router-link to="/admin/dashboard" class="px-3.5 py-2 rounded-xl bg-white text-blue-800 font-extrabold text-xs shadow hover:bg-blue-50 transition">
+                        👑 {{ tr('Ouvrir Admin', 'فتح لوحة الإدارة العليا', 'Open Super Admin') }}
+                    </router-link>
+                    <router-link to="/admin/ai" class="px-3.5 py-2 rounded-xl bg-amber-500 text-white font-extrabold text-xs shadow hover:bg-amber-600 transition">
+                        🤖 {{ tr('Studio IA', 'الذكاء الاصطناعي (AI)', 'AI Studio') }}
+                    </router-link>
+                </div>
+            </div>
+
             <div class="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-7 gap-3">
                 <div v-for="c in statCards" :key="c.label" class="sb-card-subtle p-4">
                     <p class="text-xs font-bold text-slate-500">{{ c.label }}</p>
@@ -325,7 +341,7 @@ export default {
         };
     },
     computed: {
-        ...mapGetters(['authUser', 'locale', 'counts']),
+        ...mapGetters(['authUser', 'locale', 'counts', 'isSuperAdmin']),
         section() {
             const p = this.$route.path;
             if (p.endsWith('/profile')) return 'profile';

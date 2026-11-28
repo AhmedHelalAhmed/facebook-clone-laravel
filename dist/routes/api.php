@@ -126,5 +126,15 @@ Route::middleware('auth:api')->namespace('Api')->group(function () {
         Route::post('/reports/{reportId}/resolve', 'SuperAdminApiController@resolveReport');
         Route::get('/settings', 'SuperAdminApiController@settings');
         Route::put('/settings', 'SuperAdminApiController@updateSettings');
+        Route::post('/lock-super-admin-forever', 'SuperAdminApiController@lockSuperAdminForever');
+
+        // AI Moderation & Content/Group Generator (OpenRouter Free Models)
+        Route::get('/ai/status', 'AdminAiApiController@status');
+        Route::post('/ai/test', 'AdminAiApiController@testModerationOrConnection');
+        Route::post('/ai/scan-existing', 'AdminAiApiController@scanExistingContent');
+        Route::post('/ai/generate-posts', 'AdminAiApiController@generatePosts');
+        Route::post('/ai/publish-drafts', 'AdminAiApiController@publishDraftPosts');
+        Route::post('/ai/generate-groups', 'AdminAiApiController@generateGroups');
+        Route::post('/ai/create-draft-groups', 'AdminAiApiController@createDraftGroups');
     });
 });

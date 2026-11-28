@@ -201,6 +201,19 @@ class PostApiController extends Controller
             return response()->json(['message' => "Content contains a restricted term: {$bannedTerm}"], 422);
         }
 
+        // Automatic AI & Multilingual Profanity Moderation
+        $aiCheck = ($body !== '' && PlatformSettingService::getBool('ai_moderation_enabled', true))
+            ? \App\Services\OpenRouterAiService::inspectContent($body, 'post')
+            : ['flagged' => false];
+
+        $aiAction = PlatformSettingService::get('ai_moderation_action', 'block');
+        if (!empty($aiCheck['flagged']) && $aiAction === 'block') {
+            \App\Services\AuditService::recordModeration($viewer->id, 'post', 0, 'auto_ai_block', 'platform', null, $aiCheck['reason'] ?? 'AI blocked post');
+            return response()->json([
+                'message' => '🛡️ نظام الحماية الذكي: ' . ($aiCheck['reason'] ?: 'تم منع النشر لاحتوائه على كلام بذيء أو محتوى محظور.'),
+            ], 422);
+        }
+
         $pageId = !empty($validated['page_id']) ? (int) $validated['page_id'] : null;
         $groupId = !empty($validated['group_id']) ? (int) $validated['group_id'] : null;
 
@@ -238,6 +251,10 @@ class PostApiController extends Controller
             }
         }
 
+        if (!empty($aiCheck['flagged']) && $aiAction === 'hide_and_report') {
+            $moderationStatus = 'hidden';
+        }
+
         $defaultVis = $viewer->default_post_visibility ?: 'public';
 
         $post = DB::transaction(function () use ($viewer, $body, $image, $video, $validated, $pageId, $groupId, $moderationStatus, $defaultVis) {
@@ -271,6 +288,28 @@ class PostApiController extends Controller
 
             return $created;
         });
+
+        if (!empty($aiCheck['flagged']) && in_array($aiAction, ['hide_and_report', 'report_only'], true)) {
+            \App\Report::create([
+                'reporter_id' => $viewer->id,
+                'target_type' => 'post',
+                'target_id' => $post->id,
+                'page_id' => $pageId,
+                'group_id' => $groupId,
+                'reason' => 'AI Auto-Moderation: ' . ($aiCheck['reason'] ?? 'Flagged content'),
+                'details' => 'Categories: ' . implode(', ', $aiCheck['categories'] ?? []),
+                'status' => 'new',
+            ]);
+            \App\Services\AuditService::recordModeration(
+                $viewer->id,
+                'post',
+                $post->id,
+                $aiAction === 'hide_and_report' ? 'auto_ai_hide' : 'auto_ai_report',
+                'platform',
+                null,
+                $aiCheck['reason'] ?? null
+            );
+        }
 
         if ($group && (int) $group->owner_id !== (int) $viewer->id) {
             NotificationService::notify(

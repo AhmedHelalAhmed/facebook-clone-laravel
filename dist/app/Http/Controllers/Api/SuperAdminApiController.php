@@ -65,6 +65,7 @@ class SuperAdminApiController extends Controller
             })->values();
 
         return response()->json([
+            'open_super_admin_unlocked' => RbacService::isOpenSuperAdminUnlocked(),
             'metrics' => [
                 'total_users' => $totalUsers,
                 'active_users_24h' => $activeUsers24h,
@@ -727,6 +728,10 @@ class SuperAdminApiController extends Controller
             'max_post_length',
             'block_banned_words',
             'banned_words',
+            'ai_moderation_enabled',
+            'ai_moderation_action',
+            'ai_strictness',
+            'ai_openrouter_model',
         ];
 
         $payload = [];
@@ -741,6 +746,38 @@ class SuperAdminApiController extends Controller
         AuditService::log($actor->id, 'admin.settings_updated', 'platform_settings', null, 'platform', $oldSettings, $updated, null, $request);
 
         return response()->json(['settings' => $updated]);
+    }
+
+    public function lockSuperAdminForever(Request $request)
+    {
+        $actor = $request->user();
+
+        if (!RbacService::isOpenSuperAdminUnlocked()) {
+            return response()->json([
+                'locked' => true,
+                'already_locked' => true,
+                'message' => 'Open Super Admin mode is already permanently locked.',
+            ]);
+        }
+
+        RbacService::lockSuperAdminForever($actor);
+
+        AuditService::log(
+            $actor->id,
+            'admin.open_super_admin_locked_forever',
+            'user',
+            $actor->id,
+            'platform',
+            ['open_super_admin_locked_forever' => false],
+            ['open_super_admin_locked_forever' => true, 'sole_super_admin_user_id' => $actor->id],
+            'Owner permanently locked Super Admin auto-grant forever.',
+            $request
+        );
+
+        return response()->json([
+            'locked' => true,
+            'open_super_admin_unlocked' => false,
+        ]);
     }
 
     public static function serializeAudit(AuditLog $log): array

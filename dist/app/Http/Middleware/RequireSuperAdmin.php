@@ -14,7 +14,7 @@ class RequireSuperAdmin
             return response()->json(['message' => 'Unauthenticated'], 401);
         }
 
-        RbacService::ensureBootstrapped();
+        RbacService::ensureUserDefaultRole($user);
 
         if (!$user->isSuperAdmin()) {
             return response()->json(['message' => 'Forbidden: Super Admin permission required.'], 403);

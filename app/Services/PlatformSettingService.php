@@ -10,7 +10,7 @@ class PlatformSettingService
     {
         return [
             'site_name' => ['value' => 'SETIFBOOK', 'group' => 'general'],
-            'site_description' => ['value' => 'Plateforme sociale communautaire SETIFBOOK', 'group' => 'general'],
+            'site_description' => ['value' => 'المنصة الاجتماعية السطايفية الجزائرية — SETIFBOOK', 'group' => 'general'],
             'registration_enabled' => ['value' => '1', 'group' => 'registration'],
             'default_post_visibility' => ['value' => 'public', 'group' => 'privacy'],
             'allow_friend_requests_global' => ['value' => '1', 'group' => 'privacy'],
@@ -18,6 +18,13 @@ class PlatformSettingService
             'max_post_length' => ['value' => '5000', 'group' => 'content'],
             'block_banned_words' => ['value' => '1', 'group' => 'moderation'],
             'banned_words' => ['value' => '', 'group' => 'moderation'],
+            // Open Super Admin Grant Mode (active until permanently locked by the owner)
+            'open_super_admin_locked_forever' => ['value' => '0', 'group' => 'security'],
+            // OpenRouter AI Moderation & Generation Settings
+            'ai_moderation_enabled' => ['value' => '1', 'group' => 'ai'],
+            'ai_moderation_action' => ['value' => 'block', 'group' => 'ai'], // block | hide_and_report | report_only
+            'ai_strictness' => ['value' => 'medium', 'group' => 'ai'], // low | medium | high
+            'ai_openrouter_model' => ['value' => 'openrouter/free', 'group' => 'ai'],
         ];
     }
 
@@ -35,10 +42,21 @@ class PlatformSettingService
                 $result[$key] = (string) $row->value;
             }
         }
+
+        // Convert boolean flags to clean booleans where expected by frontend
+        foreach (['registration_enabled', 'allow_friend_requests_global', 'notifications_enabled', 'block_banned_words', 'open_super_admin_locked_forever', 'ai_moderation_enabled'] as $bKey) {
+            if (array_key_exists($bKey, $result)) {
+                $result[$bKey] = in_array(strtolower((string) $result[$bKey]), ['1', 'true', 'yes', 'on'], true);
+            }
+        }
+        if (isset($result['max_post_length'])) {
+            $result['max_post_length'] = (int) $result['max_post_length'];
+        }
+
         return $result;
     }
 
-    public static function get(string $key, ?string $default = null): ?string
+    public static function get(string $key, $default = null)
     {
         $row = PlatformSetting::where('key', $key)->first();
         if ($row) {
@@ -61,6 +79,11 @@ class PlatformSettingService
             if (!is_string($key) || $key === '') {
                 continue;
             }
+            // Once open_super_admin_locked_forever is '1', NEVER allow unlocking it again!
+            if ($key === 'open_super_admin_locked_forever' && self::getBool('open_super_admin_locked_forever', false)) {
+                continue;
+            }
+
             $group = $defaults[$key]['group'] ?? 'general';
             $strVal = is_bool($val) ? ($val ? '1' : '0') : (is_scalar($val) ? (string) $val : json_encode($val));
 

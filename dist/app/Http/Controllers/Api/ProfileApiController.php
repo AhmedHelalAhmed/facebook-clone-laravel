@@ -29,7 +29,7 @@ class ProfileApiController extends Controller
     public function me(Request $request)
     {
         $user = $request->user();
-        RbacService::ensureBootstrapped();
+        RbacService::ensureUserDefaultRole($user);
 
         $pendingFriendRequests = FriendRequest::where('receiver_id', $user->id)
             ->where('status', 'pending')
@@ -110,6 +110,7 @@ class ProfileApiController extends Controller
             ],
             'owned_pages' => $ownedPages,
             'joined_groups' => $joinedGroups,
+            'open_super_admin_unlocked' => RbacService::isOpenSuperAdminUnlocked(),
         ]);
     }
 

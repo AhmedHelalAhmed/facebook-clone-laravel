@@ -38,16 +38,27 @@ class GroupApiController extends Controller
     public function index(Request $request)
     {
         $viewer = $request->user();
-        $groups = Group::with('owner')
+        $q = trim((string) $request->query('q', ''));
+        $query = Group::with('owner')
             ->withCount([
-                'members as approved_members_count' => function ($q) {
-                    $q->where('status', 'approved');
+                'members as approved_members_count' => function ($sub) {
+                    $sub->where('status', 'approved');
                 },
             ])
-            ->where(function ($q) use ($viewer) {
-                $q->where('status', 'active')->orWhere('owner_id', $viewer->id);
-            })
-            ->orderBy('created_at', 'desc')
+            ->where(function ($sub) use ($viewer) {
+                $sub->whereRaw("COALESCE(status, 'active') = 'active'")
+                    ->orWhere('owner_id', $viewer->id);
+            });
+
+        if ($q !== '') {
+            $needle = '%' . mb_strtolower($q) . '%';
+            $query->where(function ($sub) use ($needle) {
+                $sub->whereRaw('LOWER(name) LIKE ?', [$needle])
+                    ->orWhereRaw("LOWER(COALESCE(description, '')) LIKE ?", [$needle]);
+            });
+        }
+
+        $groups = $query->orderBy('created_at', 'desc')
             ->limit(60)
             ->get();
 
@@ -323,7 +334,7 @@ class GroupApiController extends Controller
         GroupJoinRequest::where('group_id', $group->id)->where('user_id', $viewer->id)->delete();
 
         return response()->json([
-            'membership_status' => null,
+            'membership_status' => 'none',
             'members_count' => GroupMember::where('group_id', $group->id)->where('status', 'approved')->count(),
         ]);
     }

@@ -1,110 +1,136 @@
 <template>
-    <div class="max-w-4xl mx-auto px-3 md:px-6 py-6 space-y-6">
-        <!-- Header + Create Page Button -->
-        <div class="sb-card p-5 flex flex-wrap items-center justify-between gap-3">
-            <div>
-                <h1 class="text-xl font-extrabold text-blue-700 dark:text-blue-300">{{ $t('pages_title') }}</h1>
+    <div class="max-w-5xl mx-auto p-4 md:p-6 space-y-5">
+        <!-- Header + Search Bar + Create Button -->
+        <div class="sb-card p-5 space-y-4">
+            <div class="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                    <h1 class="text-xl font-extrabold text-slate-900 dark:text-white">🚩 {{ $t('pages_title') }}</h1>
+                    <p class="text-xs text-slate-500 mt-0.5">{{ $t('pages_subtitle') }}</p>
+                </div>
+                <button @click="showCreate = !showCreate" class="sb-btn-primary">
+                    + {{ $t('create_page') }}
+                </button>
             </div>
-            <button @click="showCreateModal = true" class="sb-btn-primary">
-                ➕ {{ $t('create_page') }}
+
+            <!-- Dedicated Pages Search Bar + Button -->
+            <form @submit.prevent="fetchPages" class="flex flex-col sm:flex-row gap-2">
+                <input
+                    v-model="searchQ"
+                    type="text"
+                    :placeholder="tr('Rechercher une Page par nom ou catégorie...', 'ابحث عن صفحة (باج) بالاسم أو التصنيف...', 'Search Pages by name or category...')"
+                    class="sb-input flex-1">
+                <div class="flex gap-2">
+                    <button type="submit" class="sb-btn-primary px-5 flex-1 sm:flex-initial">
+                        🔍 {{ tr('Rechercher', 'بحث عن الصفحات', 'Search Pages') }}
+                    </button>
+                    <button v-if="searchQ" type="button" @click="searchQ = ''; fetchPages()" class="sb-btn-outline px-3">✕</button>
+                </div>
+            </form>
+        </div>
+
+        <!-- Create Page Form -->
+        <div v-if="showCreate" class="sb-card p-5 space-y-4">
+            <h2 class="text-base font-extrabold text-blue-700 dark:text-blue-400">{{ $t('create_page') }}</h2>
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <div>
+                    <label class="block text-xs font-bold mb-1">{{ $t('page_name') }}</label>
+                    <input v-model="form.name" type="text" class="sb-input">
+                </div>
+                <div>
+                    <label class="block text-xs font-bold mb-1">{{ $t('page_category') }}</label>
+                    <input v-model="form.category" type="text" :placeholder="$t('page_category_ph')" class="sb-input">
+                </div>
+                <div class="md:col-span-2">
+                    <label class="block text-xs font-bold mb-1">{{ $t('page_description') }}</label>
+                    <textarea v-model="form.description" rows="3" class="sb-input"></textarea>
+                </div>
+                <div>
+                    <label class="block text-xs font-bold mb-1">{{ $t('change_avatar') }}</label>
+                    <input type="file" accept="image/*" @change="onAvatar" class="text-xs">
+                </div>
+                <div>
+                    <label class="block text-xs font-bold mb-1">{{ $t('change_cover') }}</label>
+                    <input type="file" accept="image/*" @change="onCover" class="text-xs">
+                </div>
+            </div>
+            <div class="flex justify-end gap-2">
+                <button @click="showCreate = false" class="sb-btn-outline">{{ $t('cancel') }}</button>
+                <button @click="createPage" :disabled="saving || !form.name.trim()" class="sb-btn-primary">
+                    {{ saving ? $t('loading') : $t('create_page') }}
+                </button>
+            </div>
+        </div>
+
+        <!-- Tabs -->
+        <div class="flex flex-wrap gap-2">
+            <button @click="tab = 'discover'"
+                    class="px-4 py-2 rounded-xl text-sm font-extrabold border transition"
+                    :class="tab === 'discover' ? 'bg-blue-600 text-white border-blue-700' : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700'">
+                {{ $t('discover_pages') }} ({{ pages.length }})
+            </button>
+            <button @click="tab = 'following'"
+                    class="px-4 py-2 rounded-xl text-sm font-extrabold border transition"
+                    :class="tab === 'following' ? 'bg-blue-600 text-white border-blue-700' : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700'">
+                {{ $t('following_pages') }} ({{ followingPages.length }})
+            </button>
+            <button @click="tab = 'mine'"
+                    class="px-4 py-2 rounded-xl text-sm font-extrabold border transition"
+                    :class="tab === 'mine' ? 'bg-blue-600 text-white border-blue-700' : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700'">
+                {{ $t('my_pages') }} ({{ myPages.length }})
             </button>
         </div>
 
-        <!-- Pages Grid -->
-        <div v-if="loading" class="sb-card-subtle p-8 text-center font-extrabold text-blue-600">{{ $t('loading') }}</div>
+        <div v-if="loading" class="sb-card-subtle p-10 text-center text-blue-600 font-bold">{{ $t('loading') }}</div>
 
-        <div v-else-if="pages.length === 0" class="sb-card-subtle p-8 text-center text-sm font-bold text-slate-500">
+        <div v-else-if="displayedPages.length === 0" class="sb-card-subtle p-10 text-center text-slate-500 font-semibold">
             {{ $t('no_pages') }}
         </div>
 
-        <div v-else class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div
-                v-for="page in pages"
-                :key="page.id"
-                class="sb-card-subtle overflow-hidden flex flex-col justify-between">
+        <div v-else class="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div v-for="p in displayedPages" :key="p.id" class="sb-card-subtle overflow-hidden flex flex-col justify-between">
                 <div>
-                    <div class="h-24 bg-gradient-to-r from-blue-700 to-blue-400 overflow-hidden">
-                        <img v-if="page.cover" :src="page.cover" class="w-full h-full object-cover">
-                    </div>
-                    <div class="p-4 -mt-8 flex items-end gap-3">
-                        <router-link :to="'/pages/' + page.id">
-                            <img :src="$avatar(page.avatar, page.name)" class="w-16 h-16 rounded-2xl object-cover border-4 border-white dark:border-slate-900 shadow">
-                        </router-link>
-                        <div class="min-w-0 pb-1">
-                            <router-link :to="'/pages/' + page.id" class="text-base font-extrabold hover:text-blue-600 truncate block">
-                                {{ page.name }}
-                            </router-link>
-                            <p class="text-xs font-bold text-blue-600 dark:text-blue-400">
-                                {{ $t('followers_count', { count: page.followers_count }) }}
-                                <span v-if="page.category"> · {{ page.category }}</span>
-                            </p>
-                        </div>
-                    </div>
-                    <p v-if="page.description" class="px-4 pb-3 text-xs text-slate-600 dark:text-slate-300 line-clamp-2">
-                        {{ page.description }}
-                    </p>
-                </div>
-
-                <div class="px-4 py-3 border-t-2 border-blue-100 dark:border-slate-800 flex items-center justify-between gap-2">
-                    <router-link :to="'/pages/' + page.id" class="sb-btn-outline text-xs py-1.5 px-3">
-                        {{ page.is_owner ? $t('manage_page') : $t('pages_title') }}
+                    <router-link :to="'/pages/' + p.id" class="block h-28 bg-gradient-to-r from-blue-600 via-blue-700 to-amber-600 relative">
+                        <img v-if="p.cover" :src="p.cover" class="w-full h-full object-cover">
+                        <span v-if="p.category" class="absolute top-2.5 right-2.5 px-2.5 py-0.5 rounded-full text-xs font-extrabold bg-black/60 text-white">
+                            {{ p.category }}
+                        </span>
                     </router-link>
+
+                    <div class="p-4 pt-0">
+                        <div class="flex items-end justify-between -mt-8 mb-2">
+                            <router-link :to="'/pages/' + p.id">
+                                <img :src="$avatar(p.avatar, p.name)" class="w-16 h-16 rounded-2xl object-cover border-2 border-white dark:border-slate-900 shadow bg-white">
+                            </router-link>
+                            <span class="text-xs font-extrabold text-blue-700 dark:text-blue-300">
+                                👥 {{ p.followers_count || 0 }} {{ $t('followers_label') }}
+                            </span>
+                        </div>
+
+                        <router-link :to="'/pages/' + p.id" class="text-base font-extrabold hover:text-blue-600 block truncate">
+                            {{ p.name }}
+                        </router-link>
+                        <p v-if="p.description" class="text-xs text-slate-600 dark:text-slate-300 mt-1 line-clamp-2">{{ p.description }}</p>
+                    </div>
+                </div>
+
+                <!-- Direct Like/Follow + Open Page Buttons -->
+                <div class="px-4 pb-4 pt-2 flex items-center gap-2 border-t border-slate-100 dark:border-slate-800">
                     <button
-                        v-if="!page.is_owner"
-                        @click="toggleFollow(page)"
-                        :class="page.is_following ? 'sb-btn-outline text-xs py-1.5 px-3' : 'sb-btn-primary text-xs py-1.5 px-3'">
-                        {{ page.is_following ? '✓ ' + $t('following_page') : '➕ ' + $t('follow_page') }}
+                        @click="toggleFollow(p)"
+                        :class="p.is_following ? 'sb-btn-outline flex-1 text-xs py-2' : 'sb-btn-primary flex-1 text-xs py-2'">
+                        {{ p.is_following ? ('✓ ' + $t('following_btn')) : ('👍 ' + tr('Aimer & Suivre', 'إعجاب ومتابعة', 'Like & Follow')) }}
                     </button>
+                    <router-link :to="'/pages/' + p.id" class="sb-btn-outline text-xs py-2 px-3.5 shrink-0">
+                        {{ tr('Ouvrir →', 'فتح الصفحة →', 'Open →') }}
+                    </router-link>
                 </div>
-            </div>
-        </div>
-
-        <!-- Create Page Modal -->
-        <div v-if="showCreateModal" class="fixed inset-0 bg-slate-900/60 z-50 flex items-center justify-center p-4 overflow-y-auto">
-            <div class="sb-card w-full max-w-lg overflow-hidden">
-                <div class="bg-blue-600 px-5 py-3.5 flex items-center justify-between text-white">
-                    <h3 class="font-extrabold">{{ $t('create_page') }}</h3>
-                    <button @click="showCreateModal = false" class="text-xl font-bold">&times;</button>
-                </div>
-
-                <form @submit.prevent="createPage" class="p-5 space-y-4">
-                    <div>
-                        <label class="block text-xs font-extrabold mb-1">{{ $t('page_name') }}</label>
-                        <input v-model="form.name" type="text" required class="sb-input">
-                    </div>
-                    <div>
-                        <label class="block text-xs font-extrabold mb-1">{{ $t('page_category') }}</label>
-                        <input v-model="form.category" type="text" class="sb-input">
-                    </div>
-                    <div>
-                        <label class="block text-xs font-extrabold mb-1">{{ $t('page_description') }}</label>
-                        <textarea v-model="form.description" rows="3" class="sb-input resize-none"></textarea>
-                    </div>
-                    <div class="flex flex-wrap items-center gap-3">
-                        <label class="sb-btn-outline text-xs cursor-pointer">
-                            📷 {{ $t('change_avatar') }}
-                            <input type="file" accept="image/*" class="hidden" @change="pickAvatar">
-                        </label>
-                        <label class="sb-btn-outline text-xs cursor-pointer">
-                            🖼️ {{ $t('change_cover') }}
-                            <input type="file" accept="image/*" class="hidden" @change="pickCover">
-                        </label>
-                    </div>
-                    <div v-if="form.avatar || form.cover" class="flex items-center gap-3">
-                        <img v-if="form.avatar" :src="form.avatar" class="w-14 h-14 rounded-xl object-cover border-2 border-blue-500">
-                        <img v-if="form.cover" :src="form.cover" class="h-14 w-28 rounded-xl object-cover border-2 border-blue-500">
-                    </div>
-                    <div class="flex justify-end gap-2 pt-3 border-t-2 border-blue-100 dark:border-slate-800">
-                        <button type="button" @click="showCreateModal = false" class="sb-btn-outline">{{ $t('cancel') }}</button>
-                        <button type="submit" :disabled="submitting" class="sb-btn-primary">{{ $t('create_page') }}</button>
-                    </div>
-                </form>
             </div>
         </div>
     </div>
 </template>
 
 <script>
+import { mapGetters } from 'vuex';
 import { compressImageToDataUrl } from '../utils/media';
 
 export default {
@@ -112,48 +138,69 @@ export default {
     data() {
         return {
             pages: [],
+            searchQ: '',
             loading: true,
-            showCreateModal: false,
-            submitting: false,
+            tab: 'discover',
+            showCreate: false,
+            saving: false,
             form: { name: '', category: '', description: '', avatar: null, cover: null },
         };
     },
+    computed: {
+        ...mapGetters(['locale']),
+        myPages() {
+            return this.pages.filter((p) => p.is_owner || p.can_manage);
+        },
+        followingPages() {
+            return this.pages.filter((p) => p.is_following);
+        },
+        displayedPages() {
+            if (this.tab === 'mine') return this.myPages;
+            if (this.tab === 'following') return this.followingPages;
+            return this.pages;
+        },
+    },
     mounted() {
-        this.loadPages();
+        this.fetchPages();
     },
     methods: {
-        async loadPages() {
+        tr(fr, ar, en) {
+            if (this.locale === 'ar') return ar;
+            if (this.locale === 'en') return en;
+            return fr;
+        },
+        async fetchPages() {
             this.loading = true;
             try {
-                const { data } = await axios.get('/api/pages');
+                const { data } = await axios.get('/api/pages', { params: { q: this.searchQ.trim() } });
                 this.pages = data.pages || [];
-            } catch (e) {
             } finally {
                 this.loading = false;
             }
         },
-        async pickAvatar(e) {
-            const f = e.target.files && e.target.files[0];
-            if (f) this.form.avatar = await compressImageToDataUrl(f, 500, 0.85);
+        async onAvatar(e) {
+            const file = e.target.files && e.target.files[0];
+            if (file) this.form.avatar = await compressImageToDataUrl(file, 500, 0.85);
         },
-        async pickCover(e) {
-            const f = e.target.files && e.target.files[0];
-            if (f) this.form.cover = await compressImageToDataUrl(f, 1400, 0.82);
+        async onCover(e) {
+            const file = e.target.files && e.target.files[0];
+            if (file) this.form.cover = await compressImageToDataUrl(file, 1400, 0.82);
         },
         async createPage() {
-            this.submitting = true;
+            if (!this.form.name.trim()) return;
+            this.saving = true;
             try {
                 const { data } = await axios.post('/api/pages', this.form);
-                this.showCreateModal = false;
-                await this.$store.dispatch('fetchMe');
+                this.pages.unshift(data.page);
+                this.$store.dispatch('fetchMe');
+                this.showCreate = false;
                 this.$router.push('/pages/' + data.page.id);
-            } catch (e) {
             } finally {
-                this.submitting = false;
+                this.saving = false;
             }
         },
         async toggleFollow(page) {
-            const { data } = await axios.post(`/api/pages/${page.id}/follow`);
+            const { data } = await axios.post('/api/pages/' + page.id + '/follow');
             page.is_following = data.is_following;
             page.followers_count = data.followers_count;
         },

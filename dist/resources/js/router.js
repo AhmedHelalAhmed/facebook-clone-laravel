@@ -39,6 +39,7 @@ const router = new VueRouter({
         // Level 1: Super Admin Dashboard
         { path: '/admin', redirect: '/admin/dashboard' },
         { path: '/admin/dashboard', name: 'admin.dashboard', component: SuperAdminDashboard },
+        { path: '/admin/ai', name: 'admin.ai', component: SuperAdminDashboard },
         { path: '/admin/users', name: 'admin.users', component: SuperAdminDashboard },
         { path: '/admin/content', name: 'admin.content', component: SuperAdminDashboard },
         { path: '/admin/pages', name: 'admin.pages', component: SuperAdminDashboard },

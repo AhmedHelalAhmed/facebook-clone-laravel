@@ -104,6 +104,18 @@ class CommentApiController extends Controller
             return response()->json(['message' => "Comment contains a restricted term: {$bannedTerm}"], 422);
         }
 
+        $aiCheck = PlatformSettingService::getBool('ai_moderation_enabled', true)
+            ? \App\Services\OpenRouterAiService::inspectContent($body, 'comment')
+            : ['flagged' => false];
+
+        $aiAction = PlatformSettingService::get('ai_moderation_action', 'block');
+        if (!empty($aiCheck['flagged']) && $aiAction === 'block') {
+            \App\Services\AuditService::recordModeration($viewer->id, 'comment', 0, 'auto_ai_block', 'platform', null, $aiCheck['reason'] ?? 'AI blocked comment');
+            return response()->json([
+                'message' => '🛡️ نظام الحماية الذكي: ' . ($aiCheck['reason'] ?: 'تم منع التعليق لاحتوائه على كلام بذيء أو محتوى محظور.'),
+            ], 422);
+        }
+
         $parentId = null;
         $parentComment = null;
         if (!empty($validated['parent_id'])) {
@@ -113,13 +125,36 @@ class CommentApiController extends Controller
             $parentId = $parentComment->parent_id ?: $parentComment->id;
         }
 
+        $autoHidden = !empty($aiCheck['flagged']) && $aiAction === 'hide_and_report';
+
         $comment = Comment::create([
             'post_id' => $post->id,
             'user_id' => $viewer->id,
             'parent_id' => $parentId,
             'body' => $body,
-            'is_hidden' => false,
+            'is_hidden' => $autoHidden,
         ]);
+
+        if (!empty($aiCheck['flagged']) && in_array($aiAction, ['hide_and_report', 'report_only'], true)) {
+            \App\Report::create([
+                'reporter_id' => $viewer->id,
+                'target_type' => 'comment',
+                'target_id' => $comment->id,
+                'page_id' => $post->page_id,
+                'group_id' => $post->group_id,
+                'reason' => 'AI Auto-Moderation: ' . ($aiCheck['reason'] ?? 'Flagged comment'),
+                'status' => 'new',
+            ]);
+            \App\Services\AuditService::recordModeration(
+                $viewer->id,
+                'comment',
+                $comment->id,
+                $autoHidden ? 'auto_ai_hide' : 'auto_ai_report',
+                'platform',
+                null,
+                $aiCheck['reason'] ?? null
+            );
+        }
 
         if ($parentComment) {
             NotificationService::notify(

@@ -36,20 +36,31 @@ class PageApiController extends Controller
     public function index(Request $request)
     {
         $viewer = $request->user();
+        $q = trim((string) $request->query('q', ''));
         $followedIds = PageFollower::where('user_id', $viewer->id)
             ->pluck('page_id')->map('intval')->all();
         $managedIds = PageAdmin::where('user_id', $viewer->id)->pluck('page_id')->all();
 
-        $pages = Page::with('owner')
+        $query = Page::with('owner')
             ->withCount(['followers', 'posts'])
-            ->where(function ($q) use ($viewer, $managedIds) {
-                $q->where('status', 'active')
+            ->where(function ($sub) use ($viewer, $managedIds) {
+                $sub->whereRaw("COALESCE(status, 'active') = 'active'")
                     ->orWhere('owner_id', $viewer->id);
                 if (!empty($managedIds)) {
-                    $q->orWhereIn('id', $managedIds);
+                    $sub->orWhereIn('id', $managedIds);
                 }
-            })
-            ->orderBy('created_at', 'desc')
+            });
+
+        if ($q !== '') {
+            $needle = '%' . mb_strtolower($q) . '%';
+            $query->where(function ($sub) use ($needle) {
+                $sub->whereRaw('LOWER(name) LIKE ?', [$needle])
+                    ->orWhereRaw("LOWER(COALESCE(description, '')) LIKE ?", [$needle])
+                    ->orWhereRaw("LOWER(COALESCE(category, '')) LIKE ?", [$needle]);
+            });
+        }
+
+        $pages = $query->orderBy('created_at', 'desc')
             ->limit(60)
             ->get();
 

@@ -1,12 +1,13 @@
 @extends('layouts.app')
 
 @section('content')
-<div class="min-h-screen flex flex-col justify-between bg-gradient-to-br from-blue-50 via-white to-blue-100 dark:from-slate-900 dark:via-slate-900 dark:to-slate-900 border-t-4 border-blue-600">
+<div class="min-h-screen flex flex-col justify-between">
+    <div class="h-1.5 w-full algeria-ribbon"></div>
     <auth-top-bar cta-href="{{ route('login') }}" cta-key="auth_login_btn"></auth-top-bar>
 
     <div class="flex-1 flex items-center justify-center px-4 py-10">
         <div class="max-w-lg w-full sb-card overflow-hidden">
-            <div class="bg-gradient-to-r from-blue-600 to-blue-700 px-6 py-4 border-b-2 border-blue-700 flex items-center justify-between gap-3">
+            <div class="bg-gradient-to-r from-blue-600 via-blue-700 to-blue-800 px-6 py-4 flex items-center justify-between gap-3">
                 <div>
                     <h2 class="text-white font-extrabold text-xl">@{{ $t('auth_signup_title') }}</h2>
                     <p class="text-blue-100 text-xs mt-0.5">@{{ $t('auth_signup_sub') }}</p>
@@ -72,7 +73,7 @@
                         </button>
                     </div>
 
-                    <div class="pt-4 border-t-2 border-blue-100 dark:border-slate-800 text-center text-sm text-slate-600 dark:text-slate-400">
+                    <div class="pt-4 border-t border-slate-200 dark:border-slate-800 text-center text-sm text-slate-600 dark:text-slate-400">
                         <span>@{{ $t('auth_have_account') }}</span>
                         <a href="{{ route('login') }}" class="font-extrabold text-blue-600 dark:text-blue-400 hover:underline mx-1">
                             @{{ $t('auth_login_btn') }}
@@ -83,8 +84,8 @@
         </div>
     </div>
 
-    <footer class="py-4 text-center text-xs font-semibold text-blue-800/70 dark:text-slate-400 border-t-2 border-blue-200 dark:border-slate-800 bg-white/70 dark:bg-slate-900/70">
-        SETIFBOOK &copy; {{ date('Y') }} &mdash; @{{ $t('auth_footer') }}
+    <footer class="py-4 px-4 text-center text-xs font-bold text-slate-600 dark:text-slate-400 border-t border-slate-200 dark:border-slate-800 bg-white/80 dark:bg-slate-900/80">
+        SETIFBOOK &copy; {{ date('Y') }} &mdash; تطوير د. محمد سعودي | Dr Saoudi Mohamed &middot; <a href="tel:+213657348908" dir="ltr" class="text-blue-700 dark:text-blue-400 hover:underline">+213657348908</a>
     </footer>
 </div>
 @endsection
