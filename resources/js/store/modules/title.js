@@ -16,7 +16,7 @@ const actions = {
 
 const mutations = {
     setTitle(state, title) {
-        state.title = title + ' | Facebook';
+        state.title = title + ' | SETIFBOOK';
         document.title = state.title;
     }
 };

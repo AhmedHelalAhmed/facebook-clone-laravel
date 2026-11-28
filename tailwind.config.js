@@ -1,15 +1,26 @@
 module.exports = {
     content: [
         './resources/**/*.blade.php',
-        './resources/**/**/*.blade.php',
-        './resources/js/*.js',
-        './resources/sass/app.scss',
-        './resources/js/views/*/*.vue',
-        './resources/js/components/*.vue',
-        './resources/js/views/*.vue',
+        './resources/js/**/*.js',
+        './resources/js/**/*.vue',
+        './resources/sass/**/*.scss',
     ],
     theme: {
-        extend: {},
+        extend: {
+            colors: {
+                setif: {
+                    50: '#EFF6FF',
+                    100: '#DBEAFE',
+                    200: '#BFDBFE',
+                    300: '#93C5FD',
+                    400: '#60A5FA',
+                    500: '#1877F2',
+                    600: '#1464D2',
+                    700: '#0E4FB0',
+                    800: '#0F294A',
+                },
+            },
+        },
     },
     plugins: [],
 }

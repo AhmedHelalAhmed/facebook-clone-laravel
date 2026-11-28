@@ -1,33 +1,65 @@
 <template>
-    <div class="bg-white rounded shadow w-2/3 p-4">
-        <div class="flex justify-between items-center">
-            <div>
-                <div class="w-8">
-                    <img src="https://cdn.pixabay.com/photo/2014/07/09/10/04/man-388104_960_720.jpg"
-                         alt="profile image for user" class="w-8 h-8 object-cover rounded-full">
-                </div>
-            </div>
-            <div class="flex-1 mx-4">
-                <input type="text" name="body" class="w-full pl-4 h-8 bg-gray-200 rounded-full focus:outline-none focus:shadow-outline text-sm" placeholder="Add a post">
-            </div>
-            <div>
-                <button class="flex justify-center items-center rounded-full w-10 h-10 bg-gray-200">
-                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" class="fill-current w-5 h-5">
-                        <path
-                            d="M21.8 4H2.2c-.2 0-.3.2-.3.3v15.3c0 .3.1.4.3.4h19.6c.2 0 .3-.1.3-.3V4.3c0-.1-.1-.3-.3-.3zm-1.6 13.4l-4.4-4.6c0-.1-.1-.1-.2 0l-3.1 2.7-3.9-4.8h-.1s-.1 0-.1.1L3.8 17V6h16.4v11.4zm-4.9-6.8c.9 0 1.6-.7 1.6-1.6 0-.9-.7-1.6-1.6-1.6-.9 0-1.6.7-1.6 1.6.1.9.8 1.6 1.6 1.6z"/>
-                    </svg>
-                </button>
-            </div>
+    <div class="bg-white rounded-2xl border-2 border-blue-500 shadow-md w-full max-w-2xl overflow-hidden">
+        <div class="bg-blue-50 px-4 py-2 border-b-2 border-blue-200 flex items-center justify-between">
+            <span class="text-xs font-extrabold uppercase tracking-wider text-blue-700">Create Post</span>
+            <span class="text-[11px] font-bold text-blue-500">SETIFBOOK Feed</span>
+        </div>
+
+        <div class="p-4 flex items-center space-x-3">
+            <img src="https://cdn.pixabay.com/photo/2014/07/09/10/04/man-388104_960_720.jpg"
+                 alt="profile image for user"
+                 class="w-10 h-10 object-cover rounded-full border-2 border-blue-500 shrink-0">
+
+            <input
+                v-model="postMessage"
+                @keyup.enter="submitPost"
+                type="text"
+                name="body"
+                class="flex-1 px-4 h-11 bg-blue-50/50 border-2 border-blue-300 focus:border-blue-600 focus:bg-white rounded-full focus:outline-none text-sm text-gray-800 placeholder-gray-400 transition"
+                placeholder="What's on your mind on SETIFBOOK?">
+
+            <button
+                @click="submitPost"
+                :disabled="submitting || !postMessage.trim()"
+                class="px-5 h-11 rounded-full font-extrabold text-sm text-white bg-blue-600 border-2 border-blue-700 hover:bg-blue-700 disabled:opacity-50 transition shrink-0">
+                {{ submitting ? '...' : 'Post' }}
+            </button>
         </div>
     </div>
 </template>
 
 <script>
 export default {
-    name: "NewPost"
+    name: "NewPost",
+    data() {
+        return {
+            postMessage: '',
+            submitting: false,
+        };
+    },
+    methods: {
+        submitPost() {
+            const body = this.postMessage.trim();
+            if (!body || this.submitting) {
+                return;
+            }
+            this.submitting = true;
+            axios.post('/api/posts', {
+                data: {
+                    type: 'posts',
+                    attributes: {
+                        body: body,
+                    }
+                }
+            }).then(response => {
+                this.postMessage = '';
+                this.$emit('post-created', response.data);
+            }).catch(() => {
+                console.log('Unable to create post');
+            }).finally(() => {
+                this.submitting = false;
+            });
+        }
+    }
 }
 </script>
-
-<style scoped>
-
-</style>

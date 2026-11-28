@@ -1,14 +1,13 @@
 <template>
-    <div class="flex flex-col flex-1 h-screen overflow-y-hidden">
+    <div class="flex flex-col flex-1 h-screen overflow-y-hidden bg-blue-50">
         <Nav></Nav>
 
         <div class="flex overflow-y-hidden flex-1">
-            <Sidebar></Sidebar>
-            <div class="overflow-x-hidden w-2/3">
+            <Sidebar class="hidden md:block"></Sidebar>
+            <div class="overflow-y-auto overflow-x-hidden flex-1">
                 <router-view :key="$route.fullPath"></router-view>
             </div>
         </div>
-
     </div>
 </template>
 
@@ -27,7 +26,6 @@ export default {
     },
     created() {
         this.$store.dispatch('setPageTitle', this.$route.meta.title);
-
     },
     watch: {
         $route(to, from) {

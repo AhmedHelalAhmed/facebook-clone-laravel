@@ -24,7 +24,7 @@ mkdir -p \
 # 3. Create .env if missing
 if [ ! -f .env ]; then
     cat > .env << 'EOF'
-APP_NAME="Facebook Clone"
+APP_NAME="SETIFBOOK"
 APP_ENV=production
 APP_KEY=
 APP_DEBUG=false
