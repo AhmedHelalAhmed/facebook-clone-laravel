@@ -6,10 +6,13 @@ import android.content.Context;
 import android.content.DialogInterface;
 import android.content.Intent;
 import android.net.Uri;
+import android.os.Build;
 import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.inputmethod.EditorInfo;
 import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.EditText;
@@ -66,7 +69,7 @@ public class MedicalCatalog {
     }
 
     public static String professionLabel(Context ctx, String slug) {
-        if (slug == null || slug.length() == 0) slug = "other";
+        if (slug == null || slug.length() == 0 || "null".equals(slug)) slug = "other";
         for (int i = 0; i < PROFESSIONS.length; i++) {
             if (PROFESSIONS[i][0].equals(slug)) {
                 return Lang.t(ctx, PROFESSIONS[i][1], PROFESSIONS[i][2], PROFESSIONS[i][3]);
@@ -76,7 +79,7 @@ public class MedicalCatalog {
     }
 
     public static String specialtyLabel(Context ctx, String slug) {
-        if (slug == null || slug.length() == 0) slug = "medecine_generale";
+        if (slug == null || slug.length() == 0 || "null".equals(slug)) slug = "medecine_generale";
         for (int i = 0; i < SPECIALTIES.length; i++) {
             if (SPECIALTIES[i][0].equals(slug)) {
                 return "ar".equals(Lang.get(ctx)) ? (SPECIALTIES[i][2] + " · " + SPECIALTIES[i][1]) : SPECIALTIES[i][1];
@@ -98,7 +101,7 @@ public class MedicalCatalog {
             items[i] = Lang.t(ctx, PROFESSIONS[i][1], PROFESSIONS[i][2], PROFESSIONS[i][3]);
         }
         new AlertDialog.Builder(ctx)
-            .setTitle(Lang.t(ctx, "🩺 اختر المهنة", "🩺 Choisir la profession", "🩺 Select Profession"))
+            .setTitle(Lang.t(ctx, "💼 اختر المهنة", "💼 Choisir votre profession", "💼 Select Profession"))
             .setItems(items, new DialogInterface.OnClickListener() {
                 @Override
                 public void onClick(DialogInterface dialog, int which) {
@@ -124,71 +127,186 @@ public class MedicalCatalog {
             .show();
     }
 
+    /**
+     * Direct 1-tap Profession (+ Medical Specialty if Doctor) updater that persists immediately to /api/profile.
+     */
+    public static void quickChangeProfession(final Activity act, final Runnable onUpdated) {
+        pickProfession(act, new SlugCallback() {
+            @Override
+            public void onPicked(final String profSlug) {
+                if ("doctor".equals(profSlug)) {
+                    pickSpecialty(act, new SlugCallback() {
+                        @Override
+                        public void onPicked(String specSlug) {
+                            saveProfessionToServer(act, profSlug, specSlug, onUpdated);
+                        }
+                    });
+                } else {
+                    saveProfessionToServer(act, profSlug, null, onUpdated);
+                }
+            }
+        });
+    }
+
+    public static void quickChangeSpecialty(final Activity act, final Runnable onUpdated) {
+        pickSpecialty(act, new SlugCallback() {
+            @Override
+            public void onPicked(String specSlug) {
+                saveProfessionToServer(act, "doctor", specSlug, onUpdated);
+            }
+        });
+    }
+
+    private static void saveProfessionToServer(final Activity act, final String profSlug, final String specSlug, final Runnable onUpdated) {
+        try {
+            JSONObject payload = new JSONObject();
+            payload.put("profession", profSlug);
+            if (specSlug != null && specSlug.length() > 0) {
+                payload.put("medical_specialty", specSlug);
+            }
+            ApiClient.put(act, "/api/profile", payload, new ApiClient.Callback() {
+                @Override
+                public void onSuccess(int code, JSONObject data) {
+                    JSONObject u = data.optJSONObject("user");
+                    if (u != null) {
+                        ApiClient.updateCachedUser(act, u);
+                    }
+                    Ui.toast(act, Lang.t(act,
+                        "✅ تم تحديث المهنة بنجاح!",
+                        "✅ Profession mise à jour avec succès !",
+                        "✅ Profession updated successfully!"));
+                    if (onUpdated != null) onUpdated.run();
+                }
+
+                @Override
+                public void onError(int code, String message) {
+                    Ui.toast(act, message);
+                }
+            });
+        } catch (Exception ignored) {}
+    }
+
     // Persistent UI state inside Medical Tab
     private static String activeFilterSpec = "all";
     private static String activeSearchQ = "";
     private static boolean studioExpanded = false;
+    private static JSONObject lastCountsBySpec = new JSONObject();
+    private static int lastTotalCount = 0;
 
     public static void renderMedicalTab(final Activity act, final LinearLayout pageBody) {
+        renderMedicalTabInternal(act, pageBody, false);
+    }
+
+    private static void renderMedicalTabInternal(final Activity act, final LinearLayout pageBody, final boolean fromUserSearch) {
         pageBody.removeAllViews();
 
         final JSONObject me = ApiClient.getCachedUser(act);
         final boolean loggedIn = ApiClient.isLoggedIn(act);
-        final boolean isDoctor = loggedIn && me.optBoolean("is_doctor", "doctor".equals(me.optString("profession", "")));
+        final boolean isDoctor = loggedIn && (me.optBoolean("is_doctor", false) || "doctor".equals(me.optString("profession", "")));
+
+        // Freshly sync /api/me in background if logged in and profession wasn't cached yet
+        if (loggedIn && me.optString("profession", "").length() == 0) {
+            ApiClient.get(act, "/api/me", new ApiClient.Callback() {
+                @Override
+                public void onSuccess(int code, JSONObject data) {
+                    JSONObject u = data.optJSONObject("user");
+                    if (u != null) {
+                        boolean wasDoc = isDoctor;
+                        ApiClient.updateCachedUser(act, u);
+                        if (u.optBoolean("is_doctor", false) != wasDoc) {
+                            renderMedicalTabInternal(act, pageBody, false);
+                        }
+                    }
+                }
+                @Override public void onError(int code, String message) {}
+            });
+        }
 
         // 1. Compact Medical Portal Header Card
         LinearLayout headCard = Ui.card(act);
-        LinearLayout topRow = new LinearLayout(act);
-        topRow.setOrientation(LinearLayout.HORIZONTAL);
-        topRow.setGravity(Gravity.CENTER_VERTICAL);
-
-        LinearLayout titleCol = new LinearLayout(act);
-        titleCol.setOrientation(LinearLayout.VERTICAL);
-        titleCol.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        titleCol.addView(Ui.title(act, Lang.t(act,
-            "🩺 الفضاء الطبي العلمي (Portail Médical)",
+        headCard.addView(Ui.title(act, Lang.t(act,
+            "🩺 الفضاء الطبي العلمي (Portail Médical IA)",
             "🩺 Portail Médical Scientifique IA",
             "🩺 Scientific Medical AI Portal"), 15.5f));
-        titleCol.addView(Ui.sub(act, Lang.t(act,
-            "مقالات وأبحاث موثقة مترجمة تلقائياً بالفرنسية ومصنفة حسب الاختصاصات · التصفح متاح للزوار والأعضاء",
-            "Publications issues de sources médicales fiables traduites en français par spécialité",
-            "Verified medical studies translated into French & classified by specialty"), 12f));
-        topRow.addView(titleCol);
-        headCard.addView(topRow);
+        headCard.addView(Ui.sub(act, Lang.t(act,
+            "مقالات وأبحاث طبية موثوقة مترجمة بالفرنسية ومصنفة حسب الاختصاصات · التوليد التلقائي بالبحث مفعل للأطباء",
+            "Publications médicales vérifiées traduites en français par spécialité · Génération IA auto à la recherche",
+            "Verified medical studies translated into French by specialty · Auto AI generation on search"), 12f));
 
         if (isDoctor) {
+            LinearLayout docActions = new LinearLayout(act);
+            docActions.setOrientation(LinearLayout.HORIZONTAL);
+            LinearLayout.LayoutParams dalp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            dalp.topMargin = Ui.dp(act, 10);
+            docActions.setLayoutParams(dalp);
+
             Button studioBtn = Ui.goldButton(act, studioExpanded
-                ? Lang.t(act, "▲ إخفاء أستوديو الطبيب الذكي", "▲ Masquer Studio IA", "▲ Hide Doctor AI Studio")
-                : Lang.t(act, "🤖 نشر مقال طبي بالذكاء الاصطناعي (للأطباء)", "🤖 Publier via IA Médicale (Médecins)", "🤖 Publish Medical AI (Doctors)"));
-            LinearLayout.LayoutParams sblp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            sblp.topMargin = Ui.dp(act, 10);
-            studioBtn.setLayoutParams(sblp);
+                ? Lang.t(act, "▲ إخفاء استوديو الطبيب", "▲ Masquer Studio IA", "▲ Hide Studio")
+                : Lang.t(act, "🤖 استوديو النشر الطبي IA", "🤖 Publier via IA Médicale", "🤖 Medical AI Studio"));
+            LinearLayout.LayoutParams sb1 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            sb1.setMarginEnd(Ui.dp(act, 6));
+            studioBtn.setLayoutParams(sb1);
             studioBtn.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
                     studioExpanded = !studioExpanded;
-                    renderMedicalTab(act, pageBody);
+                    renderMedicalTabInternal(act, pageBody, false);
                 }
             });
-            headCard.addView(studioBtn);
+            docActions.addView(studioBtn);
+
+            Button profChip = Ui.outlineButton(act, "💼 " + Lang.t(act, "المهنة/التخصص", "Métier", "Profession"));
+            profChip.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    quickChangeProfession(act, new Runnable() {
+                        @Override
+                        public void run() {
+                            renderMedicalTabInternal(act, pageBody, false);
+                        }
+                    });
+                }
+            });
+            docActions.addView(profChip);
+            headCard.addView(docActions);
         } else if (!loggedIn) {
             TextView guestHint = Ui.sub(act, Lang.t(act,
-                "👁️ تتصفح الآن كزائر مجاناً — خدمة النشر الطبي بالذكاء الاصطناعي مخصصة للأطباء المسجلين.",
-                "👁️ Navigation libre — La publication médicale IA est réservée aux médecins inscrits.",
-                "👁️ Free guest browsing — Medical AI publishing is reserved for registered doctors."), 11.5f);
+                "👁️ تتصفح الآن كزائر مجاناً — خدمة النشر والتوليد الطبي بالذكاء الاصطناعي مخصصة للأطباء المسجلين.",
+                "👁️ Navigation libre — La génération médicale IA est réservée aux médecins inscrits.",
+                "👁️ Free guest browsing — Medical AI generation is reserved for registered doctors."), 11.5f);
             LinearLayout.LayoutParams ghlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             ghlp.topMargin = Ui.dp(act, 8);
             guestHint.setLayoutParams(ghlp);
             headCard.addView(guestHint);
         } else {
             TextView nonDocHint = Ui.sub(act, Lang.t(act,
-                "🔒 خدمة النشر الطبي الذكي مخصصة للأطباء فقط (يمكنك تحديث مهنتك من تبويب حسابي إذا كنت طبيباً).",
-                "🔒 Publication médicale IA réservée aux médecins (modifiable dans Mon Compte).",
-                "🔒 Medical AI publishing is exclusively for Doctors (editable in Account tab)."), 11.5f);
+                "🔒 خدمة النشر والتوليد الطبي بالذكاء الاصطناعي مخصصة للأطباء فقط. المهنة الحالية: " + professionLabel(act, me.optString("profession", "other")),
+                "🔒 Publication médicale IA réservée aux médecins. Profession actuelle : " + professionLabel(act, me.optString("profession", "other")),
+                "🔒 Medical AI publishing is for Doctors only. Current: " + professionLabel(act, me.optString("profession", "other"))), 11.5f);
             LinearLayout.LayoutParams nhlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             nhlp.topMargin = Ui.dp(act, 8);
             nonDocHint.setLayoutParams(nhlp);
             headCard.addView(nonDocHint);
+
+            Button changeProfBtn = Ui.outlineButton(act, "💼 " + Lang.t(act,
+                "تغيير المهنة (تفعيل حساب طبيب 🩺)",
+                "Changer ma profession (Activer statut Médecin 🩺)",
+                "Change Profession (Activate Doctor Status 🩺)"));
+            LinearLayout.LayoutParams cplp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            cplp.topMargin = Ui.dp(act, 8);
+            changeProfBtn.setLayoutParams(cplp);
+            changeProfBtn.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    quickChangeProfession(act, new Runnable() {
+                        @Override
+                        public void run() {
+                            renderMedicalTabInternal(act, pageBody, false);
+                        }
+                    });
+                }
+            });
+            headCard.addView(changeProfBtn);
         }
         pageBody.addView(headCard);
 
@@ -198,73 +316,177 @@ public class MedicalCatalog {
                 @Override
                 public void run() {
                     studioExpanded = false;
-                    renderMedicalTab(act, pageBody);
+                    activeFilterSpec = "all";
+                    activeSearchQ = "";
+                    renderMedicalTabInternal(act, pageBody, false);
                 }
             }));
         }
 
-        // 3. Search + Specialty Horizontal Chips Card
+        // 3. Search (with Auto-Generate on Medical Topic!) + Specialty Horizontal Chips Card
         LinearLayout filterCard = Ui.card(act);
         LinearLayout sRow = new LinearLayout(act);
         sRow.setOrientation(LinearLayout.HORIZONTAL);
         sRow.setGravity(Gravity.CENTER_VERTICAL);
-        final EditText etQ = Ui.input(act, Lang.t(act, "ابحث بالفرنسية في المنشورات الطبية...", "Rechercher en français (ex: diabète, AVC)...", "Search French medical posts..."), false, false);
+        final EditText etQ = Ui.input(act, Lang.t(act,
+            "ابحث عن أي موضوع طبي (توليد تلقائي للأطباء: سكري، ضغط، AVC...)",
+            "Rechercher un sujet médical (génération IA auto : diabète, AVC...)",
+            "Search any medical topic (auto AI generation: diabetes, stroke...)"), false, false);
         etQ.setText(activeSearchQ);
+        etQ.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
         LinearLayout.LayoutParams qlp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         qlp.setMarginEnd(Ui.dp(act, 6));
         etQ.setLayoutParams(qlp);
         sRow.addView(etQ);
 
+        final Runnable triggerSearch = new Runnable() {
+            @Override
+            public void run() {
+                activeSearchQ = etQ.getText().toString().trim();
+                if (activeSearchQ.length() > 0) {
+                    // Always search across ALL specialties so no article is hidden by a stale specialty chip!
+                    activeFilterSpec = "all";
+                }
+                renderMedicalTabInternal(act, pageBody, true);
+            }
+        };
+
+        etQ.setOnEditorActionListener(new TextView.OnEditorActionListener() {
+            @Override
+            public boolean onEditorAction(TextView v, int actionId, KeyEvent event) {
+                triggerSearch.run();
+                return true;
+            }
+        });
+
         Button btnSearch = Ui.primaryButton(act, "🔍");
         btnSearch.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                activeSearchQ = etQ.getText().toString().trim();
-                renderMedicalTab(act, pageBody);
+                triggerSearch.run();
             }
         });
         sRow.addView(btnSearch);
+
+        if (activeSearchQ.length() > 0) {
+            Button btnClear = Ui.outlineButton(act, "✕");
+            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            clp.setMarginStart(Ui.dp(act, 5));
+            btnClear.setLayoutParams(clp);
+            btnClear.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    activeSearchQ = "";
+                    renderMedicalTabInternal(act, pageBody, false);
+                }
+            });
+            sRow.addView(btnClear);
+        }
         filterCard.addView(sRow);
 
-        HorizontalScrollView hsv = new HorizontalScrollView(act);
+        // Quick 1-tap "Generate fresh French study for this searched topic" bar for Doctors
+        if (isDoctor && activeSearchQ.length() >= 2) {
+            final Button btnGenTopic = Ui.goldButton(act, "⚡ " + Lang.t(act,
+                "توليد وترجمة دراسة جديدة بالفرنسية حول: «" + activeSearchQ + "»",
+                "Générer une nouvelle étude IA en Français sur : « " + activeSearchQ + " »",
+                "Generate New French AI Study on: \"" + activeSearchQ + "\""));
+            LinearLayout.LayoutParams gtlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            gtlp.topMargin = Ui.dp(act, 8);
+            btnGenTopic.setLayoutParams(gtlp);
+            btnGenTopic.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    runInstantTopicGeneration(act, activeSearchQ, btnGenTopic, pageBody);
+                }
+            });
+            filterCard.addView(btnGenTopic);
+        }
+
+        final HorizontalScrollView hsv = new HorizontalScrollView(act);
         hsv.setHorizontalScrollBarEnabled(false);
-        LinearLayout chips = new LinearLayout(act);
+        final LinearLayout chips = new LinearLayout(act);
         chips.setOrientation(LinearLayout.HORIZONTAL);
         chips.setPadding(0, Ui.dp(act, 8), 0, 0);
-
-        addSpecChip(act, chips, "all", Lang.t(act, "🩺 الكل", "🩺 Toutes", "🩺 All"), pageBody);
-        for (int i = 0; i < SPECIALTIES.length; i++) {
-            String slug = SPECIALTIES[i][0];
-            String lbl = "ar".equals(Lang.get(act)) ? SPECIALTIES[i][2] : SPECIALTIES[i][1];
-            addSpecChip(act, chips, slug, lbl, pageBody);
-        }
+        populateSpecialtyChips(act, chips, pageBody);
         hsv.addView(chips);
         filterCard.addView(hsv);
         pageBody.addView(filterCard);
 
-        // 4. Fetch & Render Medical Posts Classified by Specialty
+        // 4. Fetch & Render Medical Posts Classified by Specialty (with Auto-Generation on Search!)
         final LinearLayout listContainer = new LinearLayout(act);
         listContainer.setOrientation(LinearLayout.VERTICAL);
-        listContainer.addView(Ui.sub(act, Lang.t(act, "⏳ جاري تحميل المنشورات الطبية المصنفة...", "⏳ Chargement des publications médicales...", "⏳ Loading medical publications..."), 13.5f));
+
+        final boolean autoGenNow = isDoctor && fromUserSearch && activeSearchQ.length() >= 2;
+        listContainer.addView(Ui.sub(act, autoGenNow
+            ? Lang.t(act,
+                "🧬 جاري البحث في قاعدة البيانات والمصادر الطبية الموثوقة (PubMed / EuropePMC) وتوليد الدراسة بالفرنسية تلقائياً...",
+                "🧬 Recherche intelligente & traduction IA automatique en Français depuis PubMed / EuropePMC...",
+                "🧬 Searching DB & auto-generating French clinical study from PubMed / EuropePMC...")
+            : Lang.t(act,
+                "⏳ جاري تحميل المنشورات الطبية المصنفة...",
+                "⏳ Chargement des publications médicales...",
+                "⏳ Loading medical publications..."), 13f));
         pageBody.addView(listContainer);
 
         String path = "/api/medical/posts?specialty=" + Uri.encode(activeFilterSpec);
         if (activeSearchQ.length() > 0) {
             path += "&q=" + Uri.encode(activeSearchQ);
+            if (autoGenNow) {
+                path += "&auto_generate=1";
+            }
         }
 
         ApiClient.get(act, path, new ApiClient.Callback() {
             @Override
             public void onSuccess(int code, JSONObject data) {
                 listContainer.removeAllViews();
+
+                JSONObject sc = data.optJSONObject("specialty_counts");
+                if (sc != null) {
+                    lastCountsBySpec = sc;
+                    lastTotalCount = data.optInt("total_count", 0);
+                    populateSpecialtyChips(act, chips, pageBody);
+                }
+
+                if (data.optBoolean("auto_generated", false)) {
+                    Ui.toast(act, Lang.t(act,
+                        "✅ تم جلب وترجمة وحفظ دراسة طبية موثوقة بالفرنسية تلقائياً!",
+                        "✅ Étude médicale traduite en Français et enregistrée automatiquement !",
+                        "✅ Medical study auto-translated to French & saved!"));
+                }
+
                 JSONArray arr = data.optJSONArray("medical_posts");
                 if (arr == null || arr.length() == 0) {
                     LinearLayout empty = Ui.card(act);
-                    empty.addView(Ui.title(act, Lang.t(act, "🩺 لا توجد منشورات طبية في هذا الاختصاص بعد", "🩺 Aucune publication dans cette spécialité", "🩺 No medical publications yet"), 14f));
-                    empty.addView(Ui.sub(act, Lang.t(act,
-                        "الأطباء المسجلون يمكنهم جلب وترجمة أحدث الأبحاث الطبية الموثوقة إلى الفرنسية وحفظها في قاعدة البيانات.",
-                        "Les médecins inscrits peuvent importer et traduire des études médicales fiables en français.",
-                        "Registered doctors can fetch & translate verified medical studies into French."), 12.5f));
+                    empty.addView(Ui.title(act, Lang.t(act,
+                        "🩺 لا توجد منشورات طبية مطابقة حالياً",
+                        "🩺 Aucune publication correspondante pour le moment",
+                        "🩺 No matching medical publications yet"), 14.5f));
+
+                    String autoErr = data.optString("auto_generate_error", "");
+                    if (autoErr != null && autoErr.length() > 0 && !"null".equals(autoErr)) {
+                        empty.addView(Ui.sub(act, "⚠️ " + autoErr, 12f));
+                    } else {
+                        empty.addView(Ui.sub(act, Lang.t(act,
+                            "ابحث عن أي موضوع طبي كطبيب ليتم جلب وترجمة أحدث الأبحاث الموثوقة إلى الفرنسية تلقائياً وحفظها في قاعدة البيانات.",
+                            "En tant que médecin, recherchez n'importe quel sujet médical pour générer et traduire automatiquement des études vérifiées en français.",
+                            "As a doctor, search any medical topic to auto-fetch & translate verified studies into French."), 12.5f));
+                    }
+
+                    if (!"all".equals(activeFilterSpec)) {
+                        Button showAllBtn = Ui.outlineButton(act, Lang.t(act, "🩺 عرض كل الاختصاصات الطبية", "🩺 Afficher toutes les spécialités", "🩺 Show All Specialties"));
+                        LinearLayout.LayoutParams salp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                        salp.topMargin = Ui.dp(act, 8);
+                        showAllBtn.setLayoutParams(salp);
+                        showAllBtn.setOnClickListener(new View.OnClickListener() {
+                            @Override
+                            public void onClick(View v) {
+                                activeFilterSpec = "all";
+                                renderMedicalTabInternal(act, pageBody, false);
+                            }
+                        });
+                        empty.addView(showAllBtn);
+                    }
                     listContainer.addView(empty);
                     return;
                 }
@@ -275,7 +497,7 @@ public class MedicalCatalog {
                         listContainer.addView(buildMedicalPostCard(act, mp, new Runnable() {
                             @Override
                             public void run() {
-                                renderMedicalTab(act, pageBody);
+                                renderMedicalTabInternal(act, pageBody, false);
                             }
                         }));
                     }
@@ -288,11 +510,58 @@ public class MedicalCatalog {
                 listContainer.addView(Ui.errorRetryCard(act, message, new Runnable() {
                     @Override
                     public void run() {
-                        renderMedicalTab(act, pageBody);
+                        renderMedicalTabInternal(act, pageBody, false);
                     }
                 }));
             }
         });
+    }
+
+    private static void runInstantTopicGeneration(final Activity act, final String topic, final Button btn, final LinearLayout pageBody) {
+        try {
+            JSONObject req = new JSONObject();
+            req.put("q", topic);
+            if (!"all".equals(activeFilterSpec)) req.put("specialty", activeFilterSpec);
+            req.put("count", 1);
+            req.put("target_type", "personal");
+
+            final CharSequence oldTxt = btn.getText();
+            btn.setEnabled(false);
+            btn.setText("⏳ " + Lang.t(act, "جاري الجلب من PubMed والترجمة للفرنسية...", "Importation PubMed & traduction IA en Français...", "Fetching & translating to French..."));
+
+            ApiClient.post(act, "/api/medical/ai/search-generate", req, new ApiClient.Callback() {
+                @Override
+                public void onSuccess(int code, JSONObject data) {
+                    btn.setEnabled(true);
+                    btn.setText(oldTxt);
+                    activeFilterSpec = "all";
+                    Ui.toast(act, Lang.t(act,
+                        "✅ تم توليد وترجمة وحفظ الدراسة الطبية بالفرنسية!",
+                        "✅ Nouvelle étude traduite et publiée en Français !",
+                        "✅ New French medical study published!"));
+                    renderMedicalTabInternal(act, pageBody, false);
+                }
+
+                @Override
+                public void onError(int code, String message) {
+                    btn.setEnabled(true);
+                    btn.setText(oldTxt);
+                    Ui.toast(act, message);
+                }
+            });
+        } catch (Exception ignored) {}
+    }
+
+    private static void populateSpecialtyChips(final Activity act, LinearLayout chips, final LinearLayout pageBody) {
+        chips.removeAllViews();
+        String allLbl = Lang.t(act, "🩺 الكل", "🩺 Toutes", "🩺 All") + (lastTotalCount > 0 ? " (" + lastTotalCount + ")" : "");
+        addSpecChip(act, chips, "all", allLbl, pageBody);
+        for (int i = 0; i < SPECIALTIES.length; i++) {
+            String slug = SPECIALTIES[i][0];
+            int c = lastCountsBySpec != null ? lastCountsBySpec.optInt(slug, 0) : 0;
+            String lbl = ("ar".equals(Lang.get(act)) ? SPECIALTIES[i][2] : SPECIALTIES[i][1]) + (c > 0 ? " (" + c + ")" : "");
+            addSpecChip(act, chips, slug, lbl, pageBody);
+        }
     }
 
     private static void addSpecChip(final Activity act, LinearLayout parent, final String slug, String label, final LinearLayout pageBody) {
@@ -305,7 +574,7 @@ public class MedicalCatalog {
             @Override
             public void onClick(View v) {
                 activeFilterSpec = slug;
-                renderMedicalTab(act, pageBody);
+                renderMedicalTabInternal(act, pageBody, false);
             }
         });
         parent.addView(b);
@@ -314,14 +583,14 @@ public class MedicalCatalog {
     private static View buildDoctorAiStudioCard(final Activity act, JSONObject me, final Runnable onPublished) {
         final LinearLayout box = Ui.card(act);
         box.addView(Ui.title(act, Lang.t(act,
-            "🩺🤖 أستوديو الأطباء: جلب وترجمة من المصادر الطبية الموثوقة إلى الفرنسية",
+            "🩺🤖 استوديو الأطباء: جلب وترجمة من المصادر الطبية الموثوقة إلى الفرنسية",
             "🩺🤖 Studio Médecin : Importation & Traduction IA vers le Français",
             "🩺🤖 Doctor Studio: Fetch & Translate to French via AI"), 14.5f));
 
         final String[] selectedSpec = new String[]{
             me.optString("medical_specialty", "").length() > 0 && !"null".equals(me.optString("medical_specialty", ""))
                 ? me.optString("medical_specialty")
-                : "cardiologie"
+                : "medecine_generale"
         };
         final String[] selectedSource = new String[]{"pubmed"};
         final String[] sourceIds = new String[]{"pubmed", "europepmc", "who", "custom_url", "raw_text"};
@@ -333,7 +602,9 @@ public class MedicalCatalog {
             "📝 نص / ملخص دراسة طبية بأي لغة ← ترجمة للفرنسية"
         };
 
-        final String[] targetType = new String[]{"personal"}; // personal, page, group, portal_only
+        final String[] selectedModel = new String[]{"openrouter/free"};
+        final JSONArray[] freeModelsRef = new JSONArray[]{new JSONArray()};
+        final String[] targetType = new String[]{"personal"};
         final int[] targetPageId = new int[]{0};
         final int[] targetGroupId = new int[]{0};
         final JSONArray[] myPagesRef = new JSONArray[]{new JSONArray()};
@@ -358,14 +629,16 @@ public class MedicalCatalog {
         });
         box.addView(btnSpec);
 
-        // 2. Source Picker
+        // 2. Source Picker + Inputs
         final LinearLayout dynamicInputs = new LinearLayout(act);
         dynamicInputs.setOrientation(LinearLayout.VERTICAL);
 
         final EditText etQuery = Ui.input(act, Lang.t(act,
-            "موضوع البحث الطبي بأي لغة (اتركه فارغاً لجلب أحدث دراسات الاختصاص)...",
-            "Sujet clinique en toute langue (optionnel)...",
+            "موضوع البحث الطبي بأي لغة (مثال: السكري، diabète، HTA — اتركه فارغاً لجلب أحدث دراسات الاختصاص)...",
+            "Sujet clinique en toute langue (ex: diabète, HTA, AVC)...",
             "Clinical topic in any language (optional)..."), false, false);
+        final EditText etCount = Ui.input(act, Lang.t(act, "عدد الدراسات (1 - 3)", "Nombre d'études (1 - 3)", "Studies count (1 - 3)"), false, false);
+        etCount.setText("1");
         final EditText etUrl = Ui.input(act, "https://pubmed.ncbi.nlm.nih.gov/...", false, false);
         final EditText etRawTitle = Ui.input(act, Lang.t(act, "العنوان الأصلي للدراسة (اختياري)", "Titre original (optionnel)", "Original title (optional)"), false, false);
         final EditText etRawText = Ui.input(act, Lang.t(act, "الصق النص أو الملخص الطبي بأي لغة ليُترجم علمياً إلى الفرنسية...", "Collez le résumé médical (toute langue → Français)...", "Paste medical abstract (any language -> French)..."), false, true);
@@ -389,6 +662,10 @@ public class MedicalCatalog {
                 } else {
                     etQuery.setLayoutParams(ilp);
                     dynamicInputs.addView(etQuery);
+                    LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                    clp.topMargin = Ui.dp(act, 6);
+                    etCount.setLayoutParams(clp);
+                    dynamicInputs.addView(etCount);
                 }
             }
         };
@@ -417,7 +694,36 @@ public class MedicalCatalog {
         refreshSourceInputs.run();
         box.addView(dynamicInputs);
 
-        // 3. Destination Picker (Personal Account + Portal / Page / Group / Portal Only)
+        // 3. AI Model + Destination Picker
+        final Button btnModel = Ui.outlineButton(act, "🤖 Modèle IA : " + selectedModel[0]);
+        LinearLayout.LayoutParams mdLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        mdLp.topMargin = Ui.dp(act, 8);
+        btnModel.setLayoutParams(mdLp);
+        btnModel.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                final JSONArray fm = freeModelsRef[0];
+                if (fm == null || fm.length() == 0) return;
+                final String[] ids = new String[fm.length()];
+                final String[] labels = new String[fm.length()];
+                for (int i = 0; i < fm.length(); i++) {
+                    JSONObject m = fm.optJSONObject(i);
+                    ids[i] = m != null ? m.optString("id", "openrouter/free") : "openrouter/free";
+                    labels[i] = m != null ? m.optString("label", ids[i]) : ids[i];
+                }
+                new AlertDialog.Builder(act)
+                    .setTitle("🤖 OpenRouter AI Model")
+                    .setItems(labels, new DialogInterface.OnClickListener() {
+                        @Override
+                        public void onClick(DialogInterface d, int w) {
+                            selectedModel[0] = ids[w];
+                            btnModel.setText("🤖 Modèle IA : " + ids[w]);
+                        }
+                    }).show();
+            }
+        });
+        box.addView(btnModel);
+
         final Button btnTarget = Ui.outlineButton(act, Lang.t(act,
             "📍 مكان النشر: الفضاء الطبي + حسابي الشخصي",
             "📍 Destination : Portail Médical + Mon Compte",
@@ -429,6 +735,7 @@ public class MedicalCatalog {
         ApiClient.get(act, "/api/medical/meta", new ApiClient.Callback() {
             @Override
             public void onSuccess(int code, JSONObject meta) {
+                if (meta.optJSONArray("free_models") != null) freeModelsRef[0] = meta.optJSONArray("free_models");
                 JSONObject pt = meta.optJSONObject("publish_targets");
                 if (pt != null) {
                     if (pt.optJSONArray("pages") != null) myPagesRef[0] = pt.optJSONArray("pages");
@@ -525,10 +832,16 @@ public class MedicalCatalog {
             @Override
             public void onClick(View v) {
                 try {
+                    int cnt = 1;
+                    try { cnt = Integer.parseInt(etCount.getText().toString().trim()); } catch (Exception ignored) {}
+                    if (cnt < 1) cnt = 1;
+                    if (cnt > 3) cnt = 3;
+
                     JSONObject body = new JSONObject();
                     body.put("specialty", selectedSpec[0]);
                     body.put("source", selectedSource[0]);
-                    body.put("count", 1);
+                    body.put("count", cnt);
+                    body.put("model", selectedModel[0]);
                     body.put("publish_now", cbAutoPub.isChecked());
                     body.put("target_type", targetType[0]);
                     if ("page".equals(targetType[0]) && targetPageId[0] > 0) body.put("page_id", targetPageId[0]);
@@ -582,31 +895,45 @@ public class MedicalCatalog {
         holder.removeAllViews();
         if (drafts == null || drafts.length() == 0) return;
 
-        final JSONObject d = drafts.optJSONObject(0);
-        if (d == null) return;
+        final EditText[] titleEds = new EditText[drafts.length()];
+        final EditText[] sumEds = new EditText[drafts.length()];
 
-        final EditText etT = Ui.input(act, "Titre en français", false, false);
-        etT.setText(d.optString("title_fr", ""));
-        LinearLayout.LayoutParams lp1 = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp1.topMargin = Ui.dp(act, 8);
-        etT.setLayoutParams(lp1);
-        holder.addView(etT);
+        for (int i = 0; i < drafts.length(); i++) {
+            JSONObject d = drafts.optJSONObject(i);
+            if (d == null) continue;
+            EditText etT = Ui.input(act, "Titre en français", false, false);
+            etT.setText(d.optString("title_fr", ""));
+            LinearLayout.LayoutParams lp1 = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp1.topMargin = Ui.dp(act, 8);
+            etT.setLayoutParams(lp1);
+            holder.addView(etT);
+            titleEds[i] = etT;
 
-        final EditText etS = Ui.input(act, "Synthèse clinique en français", false, true);
-        etS.setText(d.optString("summary_fr", ""));
-        etS.setLayoutParams(lp1);
-        holder.addView(etS);
+            EditText etS = Ui.input(act, "Synthèse clinique en français", false, true);
+            etS.setText(d.optString("summary_fr", ""));
+            LinearLayout.LayoutParams lp2 = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp2.topMargin = Ui.dp(act, 6);
+            etS.setLayoutParams(lp2);
+            holder.addView(etS);
+            sumEds[i] = etS;
+        }
 
         final Button btnConfirm = Ui.goldButton(act, Lang.t(act, "✅ حفظ ونشر بالفرنسية", "✅ Confirmer & Publier en Français", "✅ Save & Publish in French"));
-        btnConfirm.setLayoutParams(lp1);
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        clp.topMargin = Ui.dp(act, 8);
+        btnConfirm.setLayoutParams(clp);
         btnConfirm.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 try {
-                    d.put("title_fr", etT.getText().toString().trim());
-                    d.put("summary_fr", etS.getText().toString().trim());
                     JSONArray arr = new JSONArray();
-                    arr.put(d);
+                    for (int i = 0; i < drafts.length(); i++) {
+                        JSONObject d = drafts.optJSONObject(i);
+                        if (d == null) continue;
+                        if (titleEds[i] != null) d.put("title_fr", titleEds[i].getText().toString().trim());
+                        if (sumEds[i] != null) d.put("summary_fr", sumEds[i].getText().toString().trim());
+                        arr.put(d);
+                    }
                     JSONObject req = new JSONObject();
                     req.put("drafts", arr);
                     req.put("target_type", targetType);
@@ -617,7 +944,7 @@ public class MedicalCatalog {
                     ApiClient.post(act, "/api/medical/posts", req, new ApiClient.Callback() {
                         @Override
                         public void onSuccess(int code, JSONObject data) {
-                            Ui.toast(act, Lang.t(act, "تم النشر والحفظ في قاعدة البيانات!", "Publié avec succès !", "Published successfully!"));
+                            Ui.toast(act, Lang.t(act, "✅ تم النشر والحفظ في قاعدة البيانات!", "✅ Publié avec succès !", "✅ Published successfully!"));
                             if (onPublished != null) onPublished.run();
                         }
                         @Override
@@ -634,10 +961,12 @@ public class MedicalCatalog {
 
     private static View buildMedicalPostCard(final Activity act, final JSONObject mp, final Runnable onRefresh) {
         LinearLayout card = Ui.card(act);
-        if (android.os.Build.VERSION.SDK_INT >= 17) {
+        if (Build.VERSION.SDK_INT >= 17) {
             card.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
         }
 
+        final int mpId = mp.optInt("id");
+        final int socialPostId = mp.optInt("post_id", 0);
         String specSlug = mp.optString("specialty", "medecine_generale");
         JSONObject specMeta = mp.optJSONObject("specialty_meta");
         String specTitle = specMeta != null ? (specMeta.optString("icon", "🩺") + " " + specMeta.optString("label_fr", specialtyFrenchTitle(specSlug))) : specialtyFrenchTitle(specSlug);
@@ -679,8 +1008,12 @@ public class MedicalCatalog {
             card.addView(kpBox);
         }
 
-        JSONObject doc = mp.optJSONObject("doctor");
+        final JSONObject doc = mp.optJSONObject("doctor");
         String srcLine = "📚 Source : " + mp.optString("source_name", "PubMed / NIH");
+        String origTitle = mp.optString("original_title", "");
+        if (origTitle != null && origTitle.length() > 0 && !"null".equals(origTitle)) {
+            srcLine += "\n📄 Titre original : " + origTitle;
+        }
         if (doc != null) {
             srcLine += "\n🩺 Publié par : Dr. " + doc.optString("name", "");
         }
@@ -688,14 +1021,31 @@ public class MedicalCatalog {
         LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         mlp.topMargin = Ui.dp(act, 8);
         tvMeta.setLayoutParams(mlp);
+        if (doc != null && doc.optInt("id") > 0) {
+            tvMeta.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    Intent pi = new Intent(act, EntityDetailActivity.class);
+                    pi.putExtra("mode", "user");
+                    pi.putExtra("id", doc.optInt("id"));
+                    act.startActivity(pi);
+                }
+            });
+        }
         card.addView(tvMeta);
+
+        LinearLayout foot = new LinearLayout(act);
+        foot.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        flp.topMargin = Ui.dp(act, 8);
+        foot.setLayoutParams(flp);
 
         final String srcUrl = mp.optString("source_url", "");
         if (srcUrl != null && srcUrl.startsWith("http")) {
-            Button btnSrc = Ui.outlineButton(act, "🔗 Consulter la source médicale officielle");
-            LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            blp.topMargin = Ui.dp(act, 8);
-            btnSrc.setLayoutParams(blp);
+            Button btnSrc = Ui.outlineButton(act, "🔗 Source officielle");
+            LinearLayout.LayoutParams b1 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            b1.setMarginEnd(Ui.dp(act, 6));
+            btnSrc.setLayoutParams(b1);
             btnSrc.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
@@ -704,9 +1054,51 @@ public class MedicalCatalog {
                     } catch (Exception ignored) {}
                 }
             });
-            card.addView(btnSrc);
+            foot.addView(btnSrc);
         }
 
+        if (ApiClient.isLoggedIn(act) && socialPostId > 0) {
+            Button btnDiscuss = Ui.outlineButton(act, "💬 Discussion");
+            LinearLayout.LayoutParams bd = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            bd.setMarginEnd(Ui.dp(act, 6));
+            btnDiscuss.setLayoutParams(bd);
+            btnDiscuss.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    Intent ci = new Intent(act, PostCommentsActivity.class);
+                    ci.putExtra("post_id", socialPostId);
+                    act.startActivity(ci);
+                }
+            });
+            foot.addView(btnDiscuss);
+        }
+
+        JSONObject me = ApiClient.getCachedUser(act);
+        boolean canDel = ApiClient.isLoggedIn(act) && (me.optBoolean("is_super_admin", false) || (doc != null && doc.optInt("id") == me.optInt("id", -1)));
+        if (canDel && mpId > 0) {
+            Button btnDel = Ui.dangerButton(act, "🗑️");
+            btnDel.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    ApiClient.delete(act, "/api/medical/posts/" + mpId, new ApiClient.Callback() {
+                        @Override
+                        public void onSuccess(int code, JSONObject data) {
+                            Ui.toast(act, "✅ Supprimé");
+                            if (onRefresh != null) onRefresh.run();
+                        }
+                        @Override
+                        public void onError(int code, String message) {
+                            Ui.toast(act, message);
+                        }
+                    });
+                }
+            });
+            foot.addView(btnDel);
+        }
+
+        if (foot.getChildCount() > 0) {
+            card.addView(foot);
+        }
         return card;
     }
 }

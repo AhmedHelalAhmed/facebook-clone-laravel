@@ -10,6 +10,7 @@ import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.EditText;
+import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -18,17 +19,24 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 public class AdminActivity extends Activity {
-    private int activeTab = 0; // 0: Overview, 1: AI Studio & Smart Publishing, 2: Moderation & Users
+    private boolean isSuperAdmin = false;
+    private boolean isModeratorOnly = false;
+
+    // Super Admin tabs: 0:Overview, 1:AI Studio, 2:Users, 3:Content, 4:Communities, 5:Reports, 6:Settings
+    private int activeTab = 0;
     private LinearLayout contentBox;
-    private Button[] tabButtons = new Button[3];
+    private Button[] tabButtons;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         JSONObject me = ApiClient.getCachedUser(this);
-        if (!me.optBoolean("is_super_admin", false)) {
+        isSuperAdmin = me.optBoolean("is_super_admin", false);
+        isModeratorOnly = !isSuperAdmin && (me.optBoolean("is_moderator", false) || "platform_moderator".equals(me.optString("global_role", "")));
+
+        if (!isSuperAdmin && !isModeratorOnly) {
             Ui.toast(this, Lang.t(this,
-                "⛔ لوحة الإدارة مخصصة حصرياً لصاحب أول حساب منشأ.",
+                "⛔ لوحة الإدارة العليا مخصصة حصرياً لصاحب أول حساب منشأ.",
                 "⛔ Réservé exclusivement au premier compte fondateur.",
                 "⛔ Reserved exclusively for the first created account."));
             finish();
@@ -59,7 +67,9 @@ public class AdminActivity extends Activity {
 
         root.addView(Ui.cleanTopBar(
             this,
-            "👑 " + Lang.t(this, "لوحة الإدارة العليا", "Super Administration", "Super Admin"),
+            isSuperAdmin
+                ? ("👑 " + Lang.t(this, "الإدارة العليا الشاملة", "Super Administration", "Super Admin"))
+                : ("🛡️ " + Lang.t(this, "لوحة المشرفين (Level 5)", "Modération Plateforme", "Moderator Panel")),
             new Runnable() {
                 @Override
                 public void run() {
@@ -70,23 +80,35 @@ public class AdminActivity extends Activity {
             (TextView[]) null
         ));
 
-        // 3 Admin Tabs Row (Clean, non-clipping)
+        HorizontalScrollView hsv = new HorizontalScrollView(this);
+        hsv.setHorizontalScrollBarEnabled(false);
         LinearLayout tabsRow = new LinearLayout(this);
         tabsRow.setOrientation(LinearLayout.HORIZONTAL);
         int tp = Ui.dp(this, 10);
         tabsRow.setPadding(tp, Ui.dp(this, 8), tp, Ui.dp(this, 4));
 
-        String[] labels = new String[]{
-            "📊 " + Lang.t(this, "الإحصائيات", "Statistiques", "Overview"),
-            "🤖 " + Lang.t(this, "النشر الذكي AI", "Studio IA", "Smart AI"),
-            "⚖️ " + Lang.t(this, "الأعضاء والبلاغات", "Membres", "Moderation")
-        };
+        String[] labels = isSuperAdmin
+            ? new String[]{
+                "📊 " + Lang.t(this, "الإحصائيات", "Aperçu", "Overview"),
+                "🤖 " + Lang.t(this, "النشر الذكي AI", "Studio IA", "AI Studio"),
+                "👥 " + Lang.t(this, "الأعضاء والرتب", "Membres", "Users & Roles"),
+                "📝 " + Lang.t(this, "المحتوى", "Contenu", "Content"),
+                "🚩🏛️ " + Lang.t(this, "الصفحات والجروبات", "Pages & Groupes", "Pages & Groups"),
+                "⚖️ " + Lang.t(this, "البلاغات", "Signalements", "Reports"),
+                "⚙️ " + Lang.t(this, "الإعدادات والسجل", "Paramètres", "Settings")
+            }
+            : new String[]{
+                "📊 " + Lang.t(this, "ملخص الإشراف", "Aperçu", "Overview"),
+                "⚖️ " + Lang.t(this, "معالجة البلاغات", "Signalements", "Reports"),
+                "📝 " + Lang.t(this, "مراقبة المحتوى", "Contenu", "Content")
+            };
 
-        for (int i = 0; i < 3; i++) {
+        tabButtons = new Button[labels.length];
+        for (int i = 0; i < labels.length; i++) {
             final int idx = i;
             Button b = Ui.outlineButton(this, labels[i]);
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-            if (i < 2) lp.setMarginEnd(Ui.dp(this, 6));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.setMarginEnd(Ui.dp(this, 6));
             b.setLayoutParams(lp);
             b.setOnClickListener(new View.OnClickListener() {
                 @Override
@@ -97,7 +119,8 @@ public class AdminActivity extends Activity {
             tabButtons[i] = b;
             tabsRow.addView(b);
         }
-        root.addView(tabsRow);
+        hsv.addView(tabsRow);
+        root.addView(hsv);
 
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
@@ -109,12 +132,13 @@ public class AdminActivity extends Activity {
         root.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
         setContentView(root);
+        if (activeTab >= labels.length) activeTab = 0;
         selectTab(activeTab);
     }
 
     private void selectTab(int idx) {
         activeTab = idx;
-        for (int i = 0; i < 3; i++) {
+        for (int i = 0; i < tabButtons.length; i++) {
             if (i == idx) {
                 tabButtons[i].setBackground(Ui.roundedShape(Ui.EMERALD, Ui.EMERALD_DARK, Ui.dp(this, 1), Ui.dp(this, 12)));
                 tabButtons[i].setTextColor(0xFFFFFFFF);
@@ -124,11 +148,164 @@ public class AdminActivity extends Activity {
                 tabButtons[i].setTextColor(ApiClient.isDark(this) ? 0xFF6EE7B7 : Ui.EMERALD);
             }
         }
+        if (isModeratorOnly) {
+            if (idx == 0) loadModeratorOverview();
+            else if (idx == 1) loadModeratorReports();
+            else loadModeratorContent();
+            return;
+        }
         if (idx == 0) loadOverview();
         else if (idx == 1) loadAiStudio();
-        else loadModeration();
+        else if (idx == 2) loadUsersTab("");
+        else if (idx == 3) loadAdminContentTab("posts");
+        else if (idx == 4) loadAdminCommunitiesTab();
+        else if (idx == 5) loadReportsTab();
+        else loadSettingsTab();
     }
 
+    // ==================== LEVEL 5 MODERATOR DASHBOARD ====================
+    private void loadModeratorOverview() {
+        contentBox.removeAllViews();
+        contentBox.addView(Ui.sub(this, "⏳ ...", 13.5f));
+        ApiClient.get(this, "/api/moderator/overview", new ApiClient.Callback() {
+            @Override
+            public void onSuccess(int code, JSONObject data) {
+                contentBox.removeAllViews();
+                JSONObject m = data.optJSONObject("metrics");
+                if (m == null) m = new JSONObject();
+                LinearLayout card = Ui.card(AdminActivity.this);
+                card.addView(Ui.title(AdminActivity.this, "🛡️ " + Lang.t(AdminActivity.this, "مؤشرات الإشراف (Level 5)", "Indicateurs Modérateur", "Moderator Metrics"), 15f));
+                addStatLine(card, "🆕 " + Lang.t(AdminActivity.this, "بلاغات جديدة", "Nouveaux signalements", "New Reports"), m.optInt("new_reports", 0));
+                addStatLine(card, "🔍 " + Lang.t(AdminActivity.this, "قيد المراجعة", "En examen", "In Review"), m.optInt("in_review_reports", 0));
+                addStatLine(card, "✅ " + Lang.t(AdminActivity.this, "عولجت اليوم", "Résolus aujourd'hui", "Resolved Today"), m.optInt("resolved_today", 0));
+                addStatLine(card, "🙈 " + Lang.t(AdminActivity.this, "منشورات محجوبة", "Posts masqués", "Hidden Posts"), m.optInt("hidden_posts", 0));
+                contentBox.addView(card);
+            }
+            @Override
+            public void onError(int code, String message) {
+                contentBox.removeAllViews();
+                contentBox.addView(Ui.errorRetryCard(AdminActivity.this, message, new Runnable() {
+                    @Override public void run() { loadModeratorOverview(); }
+                }));
+            }
+        });
+    }
+
+    private void loadModeratorReports() {
+        contentBox.removeAllViews();
+        contentBox.addView(Ui.sub(this, "⏳ ...", 13.5f));
+        ApiClient.get(this, "/api/moderator/reports", new ApiClient.Callback() {
+            @Override
+            public void onSuccess(int code, JSONObject data) {
+                contentBox.removeAllViews();
+                JSONArray reps = data.optJSONArray("reports");
+                LinearLayout card = Ui.card(AdminActivity.this);
+                card.addView(Ui.title(AdminActivity.this, "⚖️ " + Lang.t(AdminActivity.this, "البلاغات", "Signalements", "Reports"), 15f));
+                if (reps == null || reps.length() == 0) {
+                    card.addView(Ui.sub(AdminActivity.this, "✅ لا توجد بلاغات.", 13f));
+                } else {
+                    for (int i = 0; i < reps.length(); i++) {
+                        final JSONObject r = reps.optJSONObject(i);
+                        if (r == null) continue;
+                        final int rid = r.optInt("id");
+                        LinearLayout row = new LinearLayout(AdminActivity.this);
+                        row.setOrientation(LinearLayout.VERTICAL);
+                        row.setPadding(0, Ui.dp(AdminActivity.this, 8), 0, Ui.dp(AdminActivity.this, 8));
+                        row.addView(Ui.title(AdminActivity.this, "🚩 [" + r.optString("status") + "] " + r.optString("reason") + " (" + r.optString("target_type") + " #" + r.optInt("target_id") + ")", 13f));
+                        LinearLayout act = new LinearLayout(AdminActivity.this);
+                        act.setOrientation(LinearLayout.HORIZONTAL);
+                        Button hideBtn = Ui.dangerButton(AdminActivity.this, Lang.t(AdminActivity.this, "حجب وحل", "Masquer", "Hide & Resolve"));
+                        hideBtn.setOnClickListener(new View.OnClickListener() {
+                            @Override
+                            public void onClick(View v) {
+                                handleModeratorReport(rid, "resolved", "hide");
+                            }
+                        });
+                        Button rejBtn = Ui.outlineButton(AdminActivity.this, Lang.t(AdminActivity.this, "رفض", "Rejeter", "Dismiss"));
+                        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                        lp.setMarginStart(Ui.dp(AdminActivity.this, 6));
+                        rejBtn.setLayoutParams(lp);
+                        rejBtn.setOnClickListener(new View.OnClickListener() {
+                            @Override
+                            public void onClick(View v) {
+                                handleModeratorReport(rid, "rejected", "none");
+                            }
+                        });
+                        act.addView(hideBtn);
+                        act.addView(rejBtn);
+                        row.addView(act);
+                        card.addView(row);
+                    }
+                }
+                contentBox.addView(card);
+            }
+            @Override
+            public void onError(int code, String message) {
+                contentBox.removeAllViews();
+                contentBox.addView(Ui.sub(AdminActivity.this, message, 13f));
+            }
+        });
+    }
+
+    private void handleModeratorReport(int id, String status, String contentAction) {
+        try {
+            JSONObject req = new JSONObject();
+            req.put("status", status);
+            req.put("content_action", contentAction);
+            ApiClient.post(this, "/api/moderator/reports/" + id + "/action", req, new ApiClient.Callback() {
+                @Override public void onSuccess(int code, JSONObject data) { loadModeratorReports(); }
+                @Override public void onError(int code, String message) { Ui.toast(AdminActivity.this, message); }
+            });
+        } catch (Exception ignored) {}
+    }
+
+    private void loadModeratorContent() {
+        contentBox.removeAllViews();
+        ApiClient.get(this, "/api/moderator/content?type=posts", new ApiClient.Callback() {
+            @Override
+            public void onSuccess(int code, JSONObject data) {
+                JSONArray items = data.optJSONArray("items");
+                LinearLayout card = Ui.card(AdminActivity.this);
+                card.addView(Ui.title(AdminActivity.this, "📝 " + Lang.t(AdminActivity.this, "مراقبة المنشورات", "Contenu", "Posts Moderation"), 15f));
+                if (items != null) {
+                    for (int i = 0; i < items.length(); i++) {
+                        final JSONObject it = items.optJSONObject(i);
+                        if (it == null) continue;
+                        final int pid = it.optInt("id");
+                        LinearLayout r = new LinearLayout(AdminActivity.this);
+                        r.setOrientation(LinearLayout.HORIZONTAL);
+                        r.setGravity(Gravity.CENTER_VERTICAL);
+                        r.setPadding(0, Ui.dp(AdminActivity.this, 6), 0, 0);
+                        TextView tv = Ui.sub(AdminActivity.this, "#" + pid + ": " + it.optString("body", ""), 12.5f);
+                        tv.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                        r.addView(tv);
+                        Button hide = Ui.outlineButton(AdminActivity.this, "🙈");
+                        hide.setOnClickListener(new View.OnClickListener() {
+                            @Override
+                            public void onClick(View v) {
+                                try {
+                                    JSONObject req = new JSONObject();
+                                    req.put("target_type", "post");
+                                    req.put("target_id", pid);
+                                    req.put("action", "hide");
+                                    ApiClient.post(AdminActivity.this, "/api/moderator/content/action", req, new ApiClient.Callback() {
+                                        @Override public void onSuccess(int c, JSONObject d) { loadModeratorContent(); }
+                                        @Override public void onError(int c, String m) { Ui.toast(AdminActivity.this, m); }
+                                    });
+                                } catch (Exception ignored) {}
+                            }
+                        });
+                        r.addView(hide);
+                        card.addView(r);
+                    }
+                }
+                contentBox.addView(card);
+            }
+            @Override public void onError(int code, String message) { contentBox.addView(Ui.sub(AdminActivity.this, message, 13f)); }
+        });
+    }
+
+    // ==================== LEVEL 1 SUPER ADMIN: 0. OVERVIEW ====================
     private void loadOverview() {
         contentBox.removeAllViews();
         contentBox.addView(Ui.sub(this, Lang.t(this, "⏳ جاري جلب إحصائيات المنصة...", "⏳ Chargement...", "⏳ Loading..."), 13.5f));
@@ -143,11 +320,11 @@ public class AdminActivity extends Activity {
 
                 LinearLayout badgeCard = Ui.card(AdminActivity.this);
                 badgeCard.addView(Ui.title(AdminActivity.this, "🔒 " + Lang.t(AdminActivity.this,
-                    "إدارة حصرية لأول حساب منشأ",
+                    "إدارة حصرية لأول حساب منشأ (Level 1)",
                     "Administration exclusive au premier compte créé",
                     "Exclusive Admin for First Created Account"), 14.5f));
                 badgeCard.addView(Ui.sub(AdminActivity.this, Lang.t(AdminActivity.this,
-                    "جميع الصلاحيات الإدارية محصورة نهائياً في حسابك المؤسس فقط.",
+                    "جميع الصلاحيات الإدارية العليا محصورة نهائياً في حسابك المؤسس فقط.",
                     "Tous les privilèges Super Admin sont exclusivement liés à votre compte fondateur.",
                     "All Super Admin privileges are strictly bound to your founder account."), 12.5f));
                 contentBox.addView(badgeCard);
@@ -191,6 +368,7 @@ public class AdminActivity extends Activity {
         parent.addView(r);
     }
 
+    // ==================== LEVEL 1 SUPER ADMIN: 1. AI STUDIO ====================
     private void loadAiStudio() {
         contentBox.removeAllViews();
         contentBox.addView(Ui.sub(this, Lang.t(this, "⏳ جاري تحميل إعدادات النشر التلقائي الذكي...", "⏳ Chargement Studio IA...", "⏳ Loading Smart AI Studio..."), 13.5f));
@@ -227,7 +405,6 @@ public class AdminActivity extends Activity {
         final JSONArray pages = data.optJSONArray("pages") != null ? data.optJSONArray("pages") : new JSONArray();
         final JSONArray groups = data.optJSONArray("groups") != null ? data.optJSONArray("groups") : new JSONArray();
 
-        // 1. AI Guard & OpenRouter Model Card
         LinearLayout guardCard = Ui.card(this);
         guardCard.addView(Ui.title(this, "🛡️ " + Lang.t(this, "إعدادات OpenRouter والحماية الذكية", "Configuration OpenRouter & Modération IA", "OpenRouter & AI Guard"), 14.5f));
         guardCard.addView(Ui.sub(this, hasKey
@@ -287,14 +464,8 @@ public class AdminActivity extends Activity {
                     b.put("mode", "ping");
                     b.put("model", currentModel[0]);
                     ApiClient.post(AdminActivity.this, "/api/admin/ai/test", b, new ApiClient.Callback() {
-                        @Override
-                        public void onSuccess(int code, JSONObject res) {
-                            Ui.toast(AdminActivity.this, "✅ " + res.optString("reply", "Connected!"));
-                        }
-                        @Override
-                        public void onError(int code, String message) {
-                            Ui.toast(AdminActivity.this, message);
-                        }
+                        @Override public void onSuccess(int code, JSONObject res) { Ui.toast(AdminActivity.this, "✅ " + res.optString("reply", "Connected!")); }
+                        @Override public void onError(int code, String message) { Ui.toast(AdminActivity.this, message); }
                     });
                 } catch (Exception ignored) {}
             }
@@ -308,15 +479,9 @@ public class AdminActivity extends Activity {
                 ApiClient.post(AdminActivity.this, "/api/admin/ai/scan-existing", new JSONObject(), new ApiClient.Callback() {
                     @Override
                     public void onSuccess(int code, JSONObject res) {
-                        Ui.toast(AdminActivity.this, Lang.t(AdminActivity.this,
-                            "تم فحص " + res.optInt("scanned_posts") + " منشور وحجب " + res.optInt("flagged_posts"),
-                            "Scanné : " + res.optInt("scanned_posts") + " · Masqué : " + res.optInt("flagged_posts"),
-                            "Scanned: " + res.optInt("scanned_posts") + " · Hidden: " + res.optInt("flagged_posts")));
+                        Ui.toast(AdminActivity.this, "Scanned: " + res.optInt("scanned_posts") + " · Flagged: " + res.optInt("flagged_posts"));
                     }
-                    @Override
-                    public void onError(int code, String message) {
-                        Ui.toast(AdminActivity.this, message);
-                    }
+                    @Override public void onError(int code, String message) { Ui.toast(AdminActivity.this, message); }
                 });
             }
         });
@@ -325,20 +490,11 @@ public class AdminActivity extends Activity {
         addTopMargin(guardCard, guardActions, 6);
         contentBox.addView(guardCard);
 
-        // =========================================================================
-        // 2. COMPLETE SMART AI POST PUBLISHER (ALL FIELDS: Language, Target, Groups, Pages, Personal, Privacy, Tone, Length, Preview/Auto)
-        // =========================================================================
+        // Smart AI Post Publisher
         LinearLayout pubCard = Ui.card(this);
-        pubCard.addView(Ui.title(this, "✨ " + Lang.t(this,
-            "النشر التلقائي الذكي للمنشورات (جميع الحقول)",
-            "Publication Automatique Intelligente (Tous les champs)",
-            "Smart Auto-Publishing (All Fields)"), 15f));
-        pubCard.addView(Ui.sub(this, Lang.t(this,
-            "اختر اللغة، الأسلوب، الطول، ووجهة النشر (الحساب الخاص، الصفحات، أو الجروبات)",
-            "Choisissez la langue, le style, la longueur et la destination (Compte personnel, Pages ou Groupes)",
-            "Choose language, style, length, and target (Personal Account, Pages, or Groups)"), 12f));
+        pubCard.addView(Ui.title(this, "✨ " + Lang.t(this, "النشر التلقائي الذكي للمنشورات", "Publication Automatique IA", "Smart AI Post Publisher"), 15f));
 
-        final String[] postLang = new String[]{Lang.get(this)}; // ar, fr, en, dz
+        final String[] postLang = new String[]{Lang.get(this)};
         final String[] langCodes = new String[]{"ar", "fr", "en", "dz"};
         final String[] langNames = new String[]{
             "🌐 العربية الفصحى (ar)",
@@ -350,50 +506,43 @@ public class AdminActivity extends Activity {
         final String[] postTone = new String[]{"engaging"};
         final String[] toneCodes = new String[]{"engaging", "informative", "news", "academic", "humorous"};
         final String[] toneNames = new String[]{
-            Lang.t(this, "🔥 تفاعلي وجذاب", "🔥 Engageant & interactif", "🔥 Engaging & Interactive"),
-            Lang.t(this, "💡 معلوماتي وتثقيفي", "💡 Informatif & éducatif", "💡 Informative"),
-            Lang.t(this, "📰 إخباري رسمي", "📰 Journalistique / Actualité", "📰 News / Formal"),
-            Lang.t(this, "🎓 علمي وأكاديمي", "🎓 Scientifique & académique", "🎓 Academic / Scientific"),
-            Lang.t(this, "😊 اجتماعي خفيف وودود", "😊 Convivial & chaleureux", "😊 Friendly & Light")
+            Lang.t(this, "🔥 تفاعلي وجذاب", "🔥 Engageant", "🔥 Engaging"),
+            Lang.t(this, "💡 معلوماتي وتثقيفي", "💡 Informatif", "💡 Informative"),
+            Lang.t(this, "📰 إخباري رسمي", "📰 Actualité", "📰 News"),
+            Lang.t(this, "🎓 علمي وأكاديمي", "🎓 Académique", "🎓 Academic"),
+            Lang.t(this, "😊 اجتماعي ودود", "😊 Convivial", "😊 Friendly")
         };
 
         final String[] postLength = new String[]{"medium"};
         final String[] lenCodes = new String[]{"short", "medium", "detailed"};
         final String[] lenNames = new String[]{
-            Lang.t(this, "📏 قصير ومختصر", "📏 Court & concis", "📏 Short"),
-            Lang.t(this, "📐 متوسط الطول", "📐 Longueur moyenne", "📐 Medium"),
-            Lang.t(this, "📖 مفصل وشامل", "📖 Détaillé & complet", "📖 Detailed")
+            Lang.t(this, "📏 قصير", "📏 Court", "📏 Short"),
+            Lang.t(this, "📐 متوسط", "📐 Moyen", "📐 Medium"),
+            Lang.t(this, "📖 مفصل", "📖 Détaillé", "📖 Detailed")
         };
 
-        final String[] targetType = new String[]{"personal"}; // personal, page, group
-        final String[] visibility = new String[]{"public"}; // public, friends
+        final String[] targetType = new String[]{"personal"};
+        final String[] visibility = new String[]{"public"};
         final int[] selectedPageId = new int[]{pages.length() > 0 ? pages.optJSONObject(0).optInt("id") : 0};
         final int[] selectedGroupId = new int[]{groups.length() > 0 ? groups.optJSONObject(0).optInt("id") : 0};
 
-        // Field A: Language Button
-        pubCard.addView(labelTv(Lang.t(this, "1. لغة المنشورات (Language)", "1. Langue des publications", "1. Post Language")));
         final Button btnLang = Ui.outlineButton(this, labelForCode(postLang[0], langCodes, langNames));
-        addTopMargin(pubCard, btnLang, 4);
+        addTopMargin(pubCard, btnLang, 6);
         btnLang.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                new AlertDialog.Builder(AdminActivity.this)
-                    .setTitle(Lang.t(AdminActivity.this, "🌐 اختر لغة النشر", "🌐 Langue de génération", "🌐 Generation Language"))
-                    .setItems(langNames, new DialogInterface.OnClickListener() {
-                        @Override
-                        public void onClick(DialogInterface d, int w) {
-                            postLang[0] = langCodes[w];
-                            btnLang.setText(langNames[w]);
-                        }
-                    }).show();
+                new AlertDialog.Builder(AdminActivity.this).setItems(langNames, new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface d, int w) {
+                        postLang[0] = langCodes[w];
+                        btnLang.setText(langNames[w]);
+                    }
+                }).show();
             }
         });
 
-        // Field B: Destination (Personal Account / Page / Group) + Sub-selector (Privacy / Specific Page / Specific Group)
-        pubCard.addView(labelTv(Lang.t(this, "2. مكان النشر (الحساب الخاص / الصفحات / الجروبات)", "2. Destination (Compte personnel / Pages / Groupes)", "2. Publishing Target (Personal / Pages / Groups)")));
-        final Button btnTarget = Ui.outlineButton(this, "👤 " + Lang.t(this, "الحساب الخاص (الشخصي)", "Mon Compte Personnel", "My Personal Account"));
-        addTopMargin(pubCard, btnTarget, 4);
-
+        final Button btnTarget = Ui.outlineButton(this, "👤 " + Lang.t(this, "الحساب الشخصي", "Mon Compte", "Personal Account"));
+        addTopMargin(pubCard, btnTarget, 6);
         final LinearLayout subTargetWrap = new LinearLayout(this);
         subTargetWrap.setOrientation(LinearLayout.VERTICAL);
         pubCard.addView(subTargetWrap);
@@ -404,8 +553,8 @@ public class AdminActivity extends Activity {
                 subTargetWrap.removeAllViews();
                 if ("personal".equals(targetType[0])) {
                     final Button btnVis = Ui.outlineButton(AdminActivity.this, "public".equals(visibility[0])
-                        ? Lang.t(AdminActivity.this, "🌍 خصوصية الحساب الخاص: عام للجميع", "🌍 Visibilité : Public", "🌍 Visibility: Public")
-                        : Lang.t(AdminActivity.this, "👥 خصوصية الحساب الخاص: الأصدقاء فقط", "👥 Visibilité : Amis uniquement", "👥 Visibility: Friends Only"));
+                        ? Lang.t(AdminActivity.this, "🌍 عام للجميع", "🌍 Public", "🌍 Public")
+                        : Lang.t(AdminActivity.this, "👥 الأصدقاء فقط", "👥 Amis", "👥 Friends"));
                     addTopMargin(subTargetWrap, btnVis, 6);
                     btnVis.setOnClickListener(new View.OnClickListener() {
                         @Override
@@ -414,62 +563,38 @@ public class AdminActivity extends Activity {
                             run();
                         }
                     });
-                } else if ("page".equals(targetType[0])) {
-                    if (pages.length() == 0) {
-                        subTargetWrap.addView(Ui.sub(AdminActivity.this, Lang.t(AdminActivity.this, "⚠️ لا توجد صفحات منشأة بعد.", "⚠️ Aucune page disponible.", "⚠️ No pages created yet."), 12f));
-                        return;
-                    }
+                } else if ("page".equals(targetType[0]) && pages.length() > 0) {
                     String curName = pages.optJSONObject(0).optString("name");
                     for (int i = 0; i < pages.length(); i++) {
-                        if (pages.optJSONObject(i).optInt("id") == selectedPageId[0]) {
-                            curName = pages.optJSONObject(i).optString("name");
-                        }
+                        if (pages.optJSONObject(i).optInt("id") == selectedPageId[0]) curName = pages.optJSONObject(i).optString("name");
                     }
-                    final Button btnPickPage = Ui.outlineButton(AdminActivity.this, "🚩 " + Lang.t(AdminActivity.this, "الصفحة المختارة: ", "Page : ", "Page: ") + curName);
+                    final Button btnPickPage = Ui.outlineButton(AdminActivity.this, "🚩 " + curName);
                     addTopMargin(subTargetWrap, btnPickPage, 6);
                     btnPickPage.setOnClickListener(new View.OnClickListener() {
                         @Override
                         public void onClick(View v) {
                             String[] pItems = new String[pages.length()];
                             for (int i = 0; i < pages.length(); i++) pItems[i] = "🚩 " + pages.optJSONObject(i).optString("name");
-                            new AlertDialog.Builder(AdminActivity.this)
-                                .setTitle(Lang.t(AdminActivity.this, "اختر الصفحة للنشر فيها", "Choisir la Page", "Select Page"))
-                                .setItems(pItems, new DialogInterface.OnClickListener() {
-                                    @Override
-                                    public void onClick(DialogInterface d, int w) {
-                                        selectedPageId[0] = pages.optJSONObject(w).optInt("id");
-                                        run();
-                                    }
-                                }).show();
+                            new AlertDialog.Builder(AdminActivity.this).setItems(pItems, new DialogInterface.OnClickListener() {
+                                @Override public void onClick(DialogInterface d, int w) { selectedPageId[0] = pages.optJSONObject(w).optInt("id"); run(); }
+                            }).show();
                         }
                     });
-                } else if ("group".equals(targetType[0])) {
-                    if (groups.length() == 0) {
-                        subTargetWrap.addView(Ui.sub(AdminActivity.this, Lang.t(AdminActivity.this, "⚠️ لا توجد جروبات منشأة بعد.", "⚠️ Aucun groupe disponible.", "⚠️ No groups created yet."), 12f));
-                        return;
-                    }
+                } else if ("group".equals(targetType[0]) && groups.length() > 0) {
                     String curGName = groups.optJSONObject(0).optString("name");
                     for (int i = 0; i < groups.length(); i++) {
-                        if (groups.optJSONObject(i).optInt("id") == selectedGroupId[0]) {
-                            curGName = groups.optJSONObject(i).optString("name");
-                        }
+                        if (groups.optJSONObject(i).optInt("id") == selectedGroupId[0]) curGName = groups.optJSONObject(i).optString("name");
                     }
-                    final Button btnPickGroup = Ui.outlineButton(AdminActivity.this, "🏛️ " + Lang.t(AdminActivity.this, "الجروب المختار: ", "Groupe : ", "Group: ") + curGName);
+                    final Button btnPickGroup = Ui.outlineButton(AdminActivity.this, "🏛️ " + curGName);
                     addTopMargin(subTargetWrap, btnPickGroup, 6);
                     btnPickGroup.setOnClickListener(new View.OnClickListener() {
                         @Override
                         public void onClick(View v) {
                             String[] gItems = new String[groups.length()];
                             for (int i = 0; i < groups.length(); i++) gItems[i] = "🏛️ " + groups.optJSONObject(i).optString("name");
-                            new AlertDialog.Builder(AdminActivity.this)
-                                .setTitle(Lang.t(AdminActivity.this, "اختر الجروب للنشر فيه", "Choisir le Groupe", "Select Group"))
-                                .setItems(gItems, new DialogInterface.OnClickListener() {
-                                    @Override
-                                    public void onClick(DialogInterface d, int w) {
-                                        selectedGroupId[0] = groups.optJSONObject(w).optInt("id");
-                                        run();
-                                    }
-                                }).show();
+                            new AlertDialog.Builder(AdminActivity.this).setItems(gItems, new DialogInterface.OnClickListener() {
+                                @Override public void onClick(DialogInterface d, int w) { selectedGroupId[0] = groups.optJSONObject(w).optInt("id"); run(); }
+                            }).show();
                         }
                     });
                 }
@@ -481,25 +606,21 @@ public class AdminActivity extends Activity {
             @Override
             public void onClick(View v) {
                 final String[] tOpts = new String[]{
-                    "👤 " + Lang.t(AdminActivity.this, "النشر في الحساب الخاص (الشخصي)", "Mon Compte Personnel", "My Personal Account"),
-                    "🚩 " + Lang.t(AdminActivity.this, "النشر في صفحة عامة", "Publier sur une Page", "Publish to a Page"),
-                    "🏛️ " + Lang.t(AdminActivity.this, "النشر في مجموعة (جروب)", "Publier dans un Groupe", "Publish to a Group")
+                    "👤 " + Lang.t(AdminActivity.this, "الحساب الشخصي", "Compte Personnel", "Personal"),
+                    "🚩 " + Lang.t(AdminActivity.this, "صفحة", "Page", "Page"),
+                    "🏛️ " + Lang.t(AdminActivity.this, "مجموعة (جروب)", "Groupe", "Group")
                 };
-                new AlertDialog.Builder(AdminActivity.this)
-                    .setTitle(Lang.t(AdminActivity.this, "📍 اختر مكان النشر", "📍 Destination de publication", "📍 Publishing Destination"))
-                    .setItems(tOpts, new DialogInterface.OnClickListener() {
-                        @Override
-                        public void onClick(DialogInterface d, int w) {
-                            targetType[0] = w == 0 ? "personal" : (w == 1 ? "page" : "group");
-                            btnTarget.setText(tOpts[w]);
-                            refreshSubTarget.run();
-                        }
-                    }).show();
+                new AlertDialog.Builder(AdminActivity.this).setItems(tOpts, new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface d, int w) {
+                        targetType[0] = w == 0 ? "personal" : (w == 1 ? "page" : "group");
+                        btnTarget.setText(tOpts[w]);
+                        refreshSubTarget.run();
+                    }
+                }).show();
             }
         });
 
-        // Field C: Tone + Length Row
-        pubCard.addView(labelTv(Lang.t(this, "3. نبرة الكتابة وطول المنشور", "3. Ton & Longueur", "3. Tone & Length")));
         LinearLayout styleRow = new LinearLayout(this);
         styleRow.setOrientation(LinearLayout.HORIZONTAL);
         final Button btnTone = Ui.outlineButton(this, toneNames[0]);
@@ -509,15 +630,9 @@ public class AdminActivity extends Activity {
         btnTone.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                new AlertDialog.Builder(AdminActivity.this)
-                    .setTitle(Lang.t(AdminActivity.this, "اختر الأسلوب", "Ton", "Tone"))
-                    .setItems(toneNames, new DialogInterface.OnClickListener() {
-                        @Override
-                        public void onClick(DialogInterface d, int w) {
-                            postTone[0] = toneCodes[w];
-                            btnTone.setText(toneNames[w]);
-                        }
-                    }).show();
+                new AlertDialog.Builder(AdminActivity.this).setItems(toneNames, new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int w) { postTone[0] = toneCodes[w]; btnTone.setText(toneNames[w]); }
+                }).show();
             }
         });
 
@@ -526,28 +641,17 @@ public class AdminActivity extends Activity {
         btnLen.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                new AlertDialog.Builder(AdminActivity.this)
-                    .setTitle(Lang.t(AdminActivity.this, "طول المنشور", "Longueur", "Length"))
-                    .setItems(lenNames, new DialogInterface.OnClickListener() {
-                        @Override
-                        public void onClick(DialogInterface d, int w) {
-                            postLength[0] = lenCodes[w];
-                            btnLen.setText(lenNames[w]);
-                        }
-                    }).show();
+                new AlertDialog.Builder(AdminActivity.this).setItems(lenNames, new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int w) { postLength[0] = lenCodes[w]; btnLen.setText(lenNames[w]); }
+                }).show();
             }
         });
         styleRow.addView(btnTone);
         styleRow.addView(btnLen);
-        addTopMargin(pubCard, styleRow, 4);
+        addTopMargin(pubCard, styleRow, 6);
 
-        // Field D: Topic & Count
-        pubCard.addView(labelTv(Lang.t(this, "4. موضوع المنشورات وعددها (1 - 10)", "4. Sujet & Nombre (1 - 10)", "4. Topic & Count (1 - 10)")));
-        final EditText etTopic = Ui.input(this, Lang.t(this,
-            "اكتب الموضوع بالتفصيل (مثال: نصائح صحية وتقنية، أخبار سطيف والجزائر...)",
-            "Décrivez le sujet des publications...",
-            "Describe the topic in detail..."), false, true);
-        addTopMargin(pubCard, etTopic, 4);
+        final EditText etTopic = Ui.input(this, Lang.t(this, "اكتب الموضوع بالتفصيل...", "Sujet des publications...", "Topic in detail..."), false, true);
+        addTopMargin(pubCard, etTopic, 6);
 
         final EditText etCount = Ui.input(this, Lang.t(this, "عدد المنشورات (1 - 10)", "Nombre (1 - 10)", "Count (1 - 10)"), false, false);
         etCount.setText("3");
@@ -556,13 +660,13 @@ public class AdminActivity extends Activity {
         final CheckBox cbHashtags = new CheckBox(this);
         cbHashtags.setChecked(true);
         cbHashtags.setTextColor(Ui.textPrimary(this));
-        cbHashtags.setText(Lang.t(this, "إضافة وسوم هاشتاغ (#) مناسبة تلقائياً", "Inclure des hashtags (#)", "Include hashtags (#)"));
+        cbHashtags.setText(Lang.t(this, "إضافة هاشتاغات (#)", "Hashtags (#)", "Hashtags (#)"));
         pubCard.addView(cbHashtags);
 
         final CheckBox cbAutoPublish = new CheckBox(this);
         cbAutoPublish.setChecked(true);
         cbAutoPublish.setTextColor(Ui.textPrimary(this));
-        cbAutoPublish.setText(Lang.t(this, "⚡ نشر فوري تلقائي (أزل العلامة للمعاينة والتعديل قبل النشر)", "⚡ Publier immédiatement (décocher pour aperçu)", "⚡ Auto-publish immediately (uncheck to preview/edit)"));
+        cbAutoPublish.setText(Lang.t(this, "⚡ نشر فوري تلقائي", "⚡ Publier immédiatement", "⚡ Auto-publish immediately"));
         pubCard.addView(cbAutoPublish);
 
         final LinearLayout draftsBox = new LinearLayout(this);
@@ -575,10 +679,7 @@ public class AdminActivity extends Activity {
             @Override
             public void onClick(View v) {
                 String topic = etTopic.getText().toString().trim();
-                if (topic.length() < 2) {
-                    Ui.toast(AdminActivity.this, Lang.t(AdminActivity.this, "يرجى كتابة موضوع المنشورات أولاً.", "Veuillez saisir un sujet.", "Please enter a topic."));
-                    return;
-                }
+                if (topic.length() < 2) return;
                 int cnt = 2;
                 try { cnt = Integer.parseInt(etCount.getText().toString().trim()); } catch (Exception ignored) {}
                 if (cnt < 1) cnt = 1;
@@ -600,7 +701,7 @@ public class AdminActivity extends Activity {
                     b.put("publish_now", cbAutoPublish.isChecked());
 
                     btnGenPosts.setEnabled(false);
-                    btnGenPosts.setText("⏳ " + Lang.t(AdminActivity.this, "جاري التوليد الذكي...", "Génération en cours...", "Generating..."));
+                    btnGenPosts.setText("⏳ ...");
 
                     ApiClient.post(AdminActivity.this, "/api/admin/ai/generate-posts", b, new ApiClient.Callback() {
                         @Override
@@ -608,12 +709,8 @@ public class AdminActivity extends Activity {
                             btnGenPosts.setEnabled(true);
                             btnGenPosts.setText(genLabel);
                             if (cbAutoPublish.isChecked()) {
-                                int pubCnt = res.optInt("published_count", 0);
                                 draftsBox.removeAllViews();
-                                Ui.toast(AdminActivity.this, Lang.t(AdminActivity.this,
-                                    "✅ تم توليد ونشر " + pubCnt + " منشورات بنجاح!",
-                                    "✅ " + pubCnt + " publication(s) publiée(s) !",
-                                    "✅ Published " + pubCnt + " post(s)!"));
+                                Ui.toast(AdminActivity.this, "✅ Published: " + res.optInt("published_count", 0));
                                 etTopic.setText("");
                             } else {
                                 renderPostDrafts(draftsBox, res.optJSONArray("drafts"), targetType[0], visibility[0], selectedPageId[0], selectedGroupId[0]);
@@ -632,120 +729,44 @@ public class AdminActivity extends Activity {
         pubCard.addView(draftsBox);
         contentBox.addView(pubCard);
 
-        // =========================================================================
-        // 3. SMART AI GROUP GENERATOR CARD (Language, Privacy, Count, Starter Posts)
-        // =========================================================================
+        // Smart AI Group Generator
         LinearLayout grpCard = Ui.card(this);
-        grpCard.addView(Ui.title(this, "🏛️ " + Lang.t(this,
-            "إنشاء الجروبات الذكية بالذكاء الاصطناعي",
-            "Générateur Intelligent de Groupes",
-            "Smart AI Group Generator"), 14.5f));
-
-        final String[] grpLang = new String[]{Lang.get(this)};
-        final String[] grpPrivacy = new String[]{"public"};
-
-        final Button btnGrpLang = Ui.outlineButton(this, labelForCode(grpLang[0], langCodes, langNames));
-        addTopMargin(grpCard, btnGrpLang, 6);
-        btnGrpLang.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                new AlertDialog.Builder(AdminActivity.this)
-                    .setTitle(Lang.t(AdminActivity.this, "لغة الجروبات ومنشوراتها", "Langue des groupes", "Groups Language"))
-                    .setItems(langNames, new DialogInterface.OnClickListener() {
-                        @Override
-                        public void onClick(DialogInterface d, int w) {
-                            grpLang[0] = langCodes[w];
-                            btnGrpLang.setText(langNames[w]);
-                        }
-                    }).show();
-            }
-        });
-
-        final Button btnGrpPriv = Ui.outlineButton(this, Lang.t(this, "🌍 خصوصية الجروب: عام (Public)", "🌍 Groupe Public", "🌍 Public Group"));
-        addTopMargin(grpCard, btnGrpPriv, 6);
-        btnGrpPriv.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                grpPrivacy[0] = "public".equals(grpPrivacy[0]) ? "private" : "public";
-                btnGrpPriv.setText("public".equals(grpPrivacy[0])
-                    ? Lang.t(AdminActivity.this, "🌍 خصوصية الجروب: عام (Public)", "🌍 Groupe Public", "🌍 Public Group")
-                    : Lang.t(AdminActivity.this, "🔒 خصوصية الجروب: خاص (Private)", "🔒 Groupe Privé", "🔒 Private Group"));
-            }
-        });
-
-        final EditText etGrpTopic = Ui.input(this, Lang.t(this, "مجال الجروبات المطلوب إنشاؤها...", "Thème des groupes à créer...", "Topic for new groups..."), false, false);
+        grpCard.addView(Ui.title(this, "🏛️ " + Lang.t(this, "إنشاء الجروبات الذكية بالذكاء الاصطناعي", "Générateur IA de Groupes", "Smart AI Group Generator"), 14.5f));
+        final EditText etGrpTopic = Ui.input(this, Lang.t(this, "مجال الجروبات...", "Thème des groupes...", "Group topic..."), false, false);
         addTopMargin(grpCard, etGrpTopic, 6);
-
-        LinearLayout grpNums = new LinearLayout(this);
-        grpNums.setOrientation(LinearLayout.HORIZONTAL);
-        final EditText etGrpCount = Ui.input(this, Lang.t(this, "عدد الجروبات (1-5)", "Nb groupes (1-5)", "Groups (1-5)"), false, false);
-        etGrpCount.setText("2");
-        LinearLayout.LayoutParams gn1 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        gn1.setMarginEnd(Ui.dp(this, 6));
-        etGrpCount.setLayoutParams(gn1);
-
-        final EditText etPostsPerGrp = Ui.input(this, Lang.t(this, "منشورات لكل جروب (0-5)", "Posts/groupe (0-5)", "Posts/group (0-5)"), false, false);
-        etPostsPerGrp.setText("2");
-        etPostsPerGrp.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        grpNums.addView(etGrpCount);
-        grpNums.addView(etPostsPerGrp);
-        addTopMargin(grpCard, grpNums, 6);
-
-        final String createGrpLbl = Lang.t(this, "🏛️ توليد وإنشاء الجروبات الآن", "🏛️ Générer & Créer les Groupes", "🏛️ Generate & Create Groups");
-        final Button btnGenGrp = Ui.primaryButton(this, createGrpLbl);
+        final Button btnGenGrp = Ui.primaryButton(this, Lang.t(this, "🏛️ توليد وإنشاء الجروبات الآن", "🏛️ Créer Groupes IA", "🏛️ Create AI Groups"));
         addTopMargin(grpCard, btnGenGrp, 8);
         btnGenGrp.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 String t = etGrpTopic.getText().toString().trim();
-                if (t.length() < 2) {
-                    Ui.toast(AdminActivity.this, Lang.t(AdminActivity.this, "يرجى تحديد مجال الجروبات.", "Veuillez saisir un thème.", "Please enter a group topic."));
-                    return;
-                }
-                int gCnt = 1;
-                int pCnt = 2;
-                try { gCnt = Integer.parseInt(etGrpCount.getText().toString().trim()); } catch (Exception ignored) {}
-                try { pCnt = Integer.parseInt(etPostsPerGrp.getText().toString().trim()); } catch (Exception ignored) {}
-                if (gCnt < 1) gCnt = 1;
-                if (gCnt > 5) gCnt = 5;
-                if (pCnt < 0) pCnt = 0;
-                if (pCnt > 5) pCnt = 5;
-
+                if (t.length() < 2) return;
                 try {
                     JSONObject b = new JSONObject();
                     b.put("topic", t);
-                    b.put("count", gCnt);
-                    b.put("posts_per_group", pCnt);
-                    b.put("privacy", grpPrivacy[0]);
-                    b.put("language", grpLang[0]);
+                    b.put("count", 2);
+                    b.put("posts_per_group", 2);
+                    b.put("privacy", "public");
+                    b.put("language", postLang[0]);
                     b.put("model", currentModel[0]);
                     b.put("create_now", true);
-
                     btnGenGrp.setEnabled(false);
-                    btnGenGrp.setText("⏳ ...");
                     ApiClient.post(AdminActivity.this, "/api/admin/ai/generate-groups", b, new ApiClient.Callback() {
                         @Override
                         public void onSuccess(int code, JSONObject res) {
                             btnGenGrp.setEnabled(true);
-                            btnGenGrp.setText(createGrpLbl);
-                            Ui.toast(AdminActivity.this, Lang.t(AdminActivity.this,
-                                "✅ تم إنشاء " + res.optInt("created_count", 1) + " جروب مع منشوراتها!",
-                                "✅ Groupes créés avec succès !",
-                                "✅ Groups created!"));
-                            etGrpTopic.setText("");
+                            Ui.toast(AdminActivity.this, "✅ Created " + res.optInt("created_count", 1) + " groups!");
                             loadAiStudio();
                         }
                         @Override
                         public void onError(int code, String message) {
                             btnGenGrp.setEnabled(true);
-                            btnGenGrp.setText(createGrpLbl);
                             Ui.toast(AdminActivity.this, message);
                         }
                     });
                 } catch (Exception ignored) {}
             }
         });
-
         contentBox.addView(grpCard);
     }
 
@@ -761,7 +782,7 @@ public class AdminActivity extends Activity {
             editors[i] = et;
         }
 
-        final Button btnPubDrafts = Ui.primaryButton(this, Lang.t(this, "✅ اعتماد ونشر المسودات الآن", "✅ Publier les brouillons", "✅ Publish Drafts Now"));
+        final Button btnPubDrafts = Ui.primaryButton(this, Lang.t(this, "✅ اعتماد ونشر المسودات الآن", "✅ Publier", "✅ Publish Drafts"));
         addTopMargin(holder, btnPubDrafts, 8);
         btnPubDrafts.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -778,16 +799,12 @@ public class AdminActivity extends Activity {
                     b.put("visibility", visibility);
                     if ("page".equals(targetType) && pageId > 0) b.put("page_id", pageId);
                     if ("group".equals(targetType) && groupId > 0) b.put("group_id", groupId);
-
                     btnPubDrafts.setEnabled(false);
                     ApiClient.post(AdminActivity.this, "/api/admin/ai/publish-drafts", b, new ApiClient.Callback() {
                         @Override
                         public void onSuccess(int code, JSONObject data) {
                             holder.removeAllViews();
-                            Ui.toast(AdminActivity.this, Lang.t(AdminActivity.this,
-                                "✅ تم نشر " + data.optInt("published_count") + " منشور بنجاح!",
-                                "✅ Publié avec succès !",
-                                "✅ Published!"));
+                            Ui.toast(AdminActivity.this, "✅ Published!");
                         }
                         @Override
                         public void onError(int code, String message) {
@@ -807,19 +824,436 @@ public class AdminActivity extends Activity {
             s.put("ai_moderation_enabled", enabled);
             s.put("ai_moderation_action", action);
             s.put("ai_strictness", strictness);
-            ApiClient.put(this, "/api/admin/ai/settings", s, new ApiClient.Callback() {
-                @Override public void onSuccess(int code, JSONObject data) {}
-                @Override public void onError(int code, String message) {}
+            ApiClient.put(this, "/api/admin/ai/settings", s, null);
+        } catch (Exception ignored) {}
+    }
+
+    // ==================== LEVEL 1 SUPER ADMIN: 2. USERS & ROLES ====================
+    private void loadUsersTab(final String searchQ) {
+        contentBox.removeAllViews();
+        LinearLayout sCard = Ui.card(this);
+        LinearLayout sRow = new LinearLayout(this);
+        sRow.setOrientation(LinearLayout.HORIZONTAL);
+        final EditText etQ = Ui.input(this, Lang.t(this, "ابحث عن عضو بالاسم أو البريد...", "Rechercher un membre...", "Search user..."), false, false);
+        etQ.setText(searchQ);
+        LinearLayout.LayoutParams qlp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        qlp.setMarginEnd(Ui.dp(this, 6));
+        etQ.setLayoutParams(qlp);
+        sRow.addView(etQ);
+        Button btnS = Ui.primaryButton(this, "🔍");
+        btnS.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { loadUsersTab(etQ.getText().toString().trim()); }
+        });
+        sRow.addView(btnS);
+        sCard.addView(sRow);
+        contentBox.addView(sCard);
+
+        String path = "/api/admin/users" + (searchQ.length() > 0 ? ("?q=" + android.net.Uri.encode(searchQ)) : "");
+        ApiClient.get(this, path, new ApiClient.Callback() {
+            @Override
+            public void onSuccess(int code, JSONObject data) {
+                JSONArray users = data.optJSONArray("users");
+                LinearLayout uCard = Ui.card(AdminActivity.this);
+                uCard.addView(Ui.title(AdminActivity.this, "👥 " + Lang.t(AdminActivity.this, "إدارة الأعضاء والرتب", "Membres & Rôles", "Users & Roles") + " (" + (users != null ? users.length() : 0) + ")", 15f));
+                if (users != null) {
+                    int myId = ApiClient.getCachedUser(AdminActivity.this).optInt("id", 0);
+                    for (int i = 0; i < users.length(); i++) {
+                        final JSONObject u = users.optJSONObject(i);
+                        if (u == null) continue;
+                        final int uid = u.optInt("id");
+                        final boolean isFounder = u.optBoolean("is_super_admin", false) || uid == myId;
+                        final String statusStr = u.optString("account_status", "active");
+                        final String uname = u.optString("name", "");
+
+                        LinearLayout row = new LinearLayout(AdminActivity.this);
+                        row.setOrientation(LinearLayout.HORIZONTAL);
+                        row.setGravity(Gravity.CENTER_VERTICAL);
+                        row.setPadding(0, Ui.dp(AdminActivity.this, 6), 0, Ui.dp(AdminActivity.this, 6));
+
+                        String tag = isFounder ? " 👑" : (u.optBoolean("is_doctor", false) ? " 🩺" : "");
+                        if (!"active".equals(statusStr)) tag += " [" + statusStr + "]";
+                        TextView tv = Ui.title(AdminActivity.this, uname + tag, 13.5f);
+                        tv.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                        row.addView(tv);
+
+                        if (!isFounder) {
+                            Button manageBtn = Ui.outlineButton(AdminActivity.this, "⚙️");
+                            manageBtn.setOnClickListener(new View.OnClickListener() {
+                                @Override
+                                public void onClick(View v) {
+                                    final String[] opts = new String[]{
+                                        "✅ Activate Account",
+                                        "⏳ Suspend 7 Days",
+                                        "🚫 Ban Permanently",
+                                        "🛡️ Set Role: Platform Moderator (Level 5)",
+                                        "👤 Set Role: Regular User",
+                                        "🗑️ Delete User"
+                                    };
+                                    new AlertDialog.Builder(AdminActivity.this)
+                                        .setTitle(uname)
+                                        .setItems(opts, new DialogInterface.OnClickListener() {
+                                            @Override
+                                            public void onClick(DialogInterface d, int w) {
+                                                try {
+                                                    JSONObject req = new JSONObject();
+                                                    if (w == 0) req.put("action", "activate");
+                                                    else if (w == 1) { req.put("action", "suspend"); req.put("days", 7); }
+                                                    else if (w == 2) req.put("action", "ban");
+                                                    else if (w == 3) { req.put("action", "set_role"); req.put("role", "platform_moderator"); }
+                                                    else if (w == 4) { req.put("action", "set_role"); req.put("role", "regular_user"); }
+                                                    else req.put("action", "delete");
+
+                                                    ApiClient.post(AdminActivity.this, "/api/admin/users/" + uid + "/action", req, new ApiClient.Callback() {
+                                                        @Override public void onSuccess(int c, JSONObject r) { loadUsersTab(searchQ); }
+                                                        @Override public void onError(int c, String m) { Ui.toast(AdminActivity.this, m); }
+                                                    });
+                                                } catch (Exception ignored) {}
+                                            }
+                                        }).show();
+                                }
+                            });
+                            row.addView(manageBtn);
+                        }
+                        uCard.addView(row);
+                    }
+                }
+                contentBox.addView(uCard);
+            }
+            @Override public void onError(int code, String message) { contentBox.addView(Ui.sub(AdminActivity.this, message, 13f)); }
+        });
+    }
+
+    // ==================== LEVEL 1 SUPER ADMIN: 3. CONTENT ====================
+    private void loadAdminContentTab(final String type) {
+        contentBox.removeAllViews();
+        LinearLayout sw = new LinearLayout(this);
+        sw.setOrientation(LinearLayout.HORIZONTAL);
+        Button bPosts = "posts".equals(type) ? Ui.primaryButton(this, "📝 المنشورات") : Ui.outlineButton(this, "📝 المنشورات");
+        LinearLayout.LayoutParams l1 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        l1.setMarginEnd(Ui.dp(this, 6));
+        bPosts.setLayoutParams(l1);
+        bPosts.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { loadAdminContentTab("posts"); }
+        });
+        Button bComs = "comments".equals(type) ? Ui.primaryButton(this, "💬 التعليقات") : Ui.outlineButton(this, "💬 التعليقات");
+        bComs.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        bComs.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { loadAdminContentTab("comments"); }
+        });
+        sw.addView(bPosts);
+        sw.addView(bComs);
+        contentBox.addView(sw);
+
+        ApiClient.get(this, "/api/admin/content?type=" + type, new ApiClient.Callback() {
+            @Override
+            public void onSuccess(int code, JSONObject data) {
+                JSONArray items = data.optJSONArray("items");
+                LinearLayout card = Ui.card(AdminActivity.this);
+                addTopMargin(contentBox, card, 8);
+                if (items == null || items.length() == 0) {
+                    card.addView(Ui.sub(AdminActivity.this, "لا يوجد محتوى حالياً.", 13f));
+                    return;
+                }
+                for (int i = 0; i < items.length(); i++) {
+                    final JSONObject it = items.optJSONObject(i);
+                    if (it == null) continue;
+                    final int tid = it.optInt("id");
+                    final String tType = "comments".equals(type) ? "comment" : "post";
+                    LinearLayout row = new LinearLayout(AdminActivity.this);
+                    row.setOrientation(LinearLayout.HORIZONTAL);
+                    row.setGravity(Gravity.CENTER_VERTICAL);
+                    row.setPadding(0, Ui.dp(AdminActivity.this, 6), 0, Ui.dp(AdminActivity.this, 6));
+                    TextView tv = Ui.sub(AdminActivity.this, "#" + tid + ": " + it.optString("body", ""), 12.5f);
+                    tv.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                    row.addView(tv);
+
+                    Button actBtn = Ui.outlineButton(AdminActivity.this, "⚙️");
+                    actBtn.setOnClickListener(new View.OnClickListener() {
+                        @Override
+                        public void onClick(View v) {
+                            final String[] acts = new String[]{"approve", "hide", "delete"};
+                            new AlertDialog.Builder(AdminActivity.this).setItems(acts, new DialogInterface.OnClickListener() {
+                                @Override
+                                public void onClick(DialogInterface d, int w) {
+                                    try {
+                                        JSONObject req = new JSONObject();
+                                        req.put("target_type", tType);
+                                        req.put("target_id", tid);
+                                        req.put("action", acts[w]);
+                                        ApiClient.post(AdminActivity.this, "/api/admin/content/action", req, new ApiClient.Callback() {
+                                            @Override public void onSuccess(int c, JSONObject r) { loadAdminContentTab(type); }
+                                            @Override public void onError(int c, String m) { Ui.toast(AdminActivity.this, m); }
+                                        });
+                                    } catch (Exception ignored) {}
+                                }
+                            }).show();
+                        }
+                    });
+                    row.addView(actBtn);
+                    card.addView(row);
+                }
+            }
+            @Override public void onError(int code, String message) {}
+        });
+    }
+
+    // ==================== LEVEL 1 SUPER ADMIN: 4. PAGES & GROUPS ====================
+    private void loadAdminCommunitiesTab() {
+        contentBox.removeAllViews();
+        ApiClient.get(this, "/api/admin/pages", new ApiClient.Callback() {
+            @Override
+            public void onSuccess(int code, JSONObject pData) {
+                JSONArray pages = pData.optJSONArray("pages");
+                LinearLayout pCard = Ui.card(AdminActivity.this);
+                pCard.addView(Ui.title(AdminActivity.this, "🚩 الصفحات (" + (pages != null ? pages.length() : 0) + ")", 15f));
+                if (pages != null) {
+                    for (int i = 0; i < pages.length(); i++) {
+                        final JSONObject pg = pages.optJSONObject(i);
+                        if (pg == null) continue;
+                        final int pid = pg.optInt("id");
+                        LinearLayout r = new LinearLayout(AdminActivity.this);
+                        r.setOrientation(LinearLayout.HORIZONTAL);
+                        r.setGravity(Gravity.CENTER_VERTICAL);
+                        r.setPadding(0, Ui.dp(AdminActivity.this, 5), 0, 0);
+                        TextView tv = Ui.sub(AdminActivity.this, "🚩 " + pg.optString("name") + " [" + pg.optString("status", "active") + "]", 13f);
+                        tv.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                        r.addView(tv);
+                        Button del = Ui.dangerButton(AdminActivity.this, "🗑️");
+                        del.setOnClickListener(new View.OnClickListener() {
+                            @Override
+                            public void onClick(View v) {
+                                try {
+                                    JSONObject req = new JSONObject();
+                                    req.put("action", "delete");
+                                    ApiClient.post(AdminActivity.this, "/api/admin/pages/" + pid + "/action", req, new ApiClient.Callback() {
+                                        @Override public void onSuccess(int c, JSONObject d) { loadAdminCommunitiesTab(); }
+                                        @Override public void onError(int c, String m) { Ui.toast(AdminActivity.this, m); }
+                                    });
+                                } catch (Exception ignored) {}
+                            }
+                        });
+                        r.addView(del);
+                        pCard.addView(r);
+                    }
+                }
+                contentBox.addView(pCard);
+
+                ApiClient.get(AdminActivity.this, "/api/admin/groups", new ApiClient.Callback() {
+                    @Override
+                    public void onSuccess(int code2, JSONObject gData) {
+                        JSONArray groups = gData.optJSONArray("groups");
+                        LinearLayout gCard = Ui.card(AdminActivity.this);
+                        gCard.addView(Ui.title(AdminActivity.this, "🏛️ المجموعات (" + (groups != null ? groups.length() : 0) + ")", 15f));
+                        if (groups != null) {
+                            for (int i = 0; i < groups.length(); i++) {
+                                final JSONObject gr = groups.optJSONObject(i);
+                                if (gr == null) continue;
+                                final int gid = gr.optInt("id");
+                                LinearLayout r = new LinearLayout(AdminActivity.this);
+                                r.setOrientation(LinearLayout.HORIZONTAL);
+                                r.setGravity(Gravity.CENTER_VERTICAL);
+                                r.setPadding(0, Ui.dp(AdminActivity.this, 5), 0, 0);
+                                TextView tv = Ui.sub(AdminActivity.this, "🏛️ " + gr.optString("name") + " [" + gr.optString("privacy") + "]", 13f);
+                                tv.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                                r.addView(tv);
+                                Button del = Ui.dangerButton(AdminActivity.this, "🗑️");
+                                del.setOnClickListener(new View.OnClickListener() {
+                                    @Override
+                                    public void onClick(View v) {
+                                        try {
+                                            JSONObject req = new JSONObject();
+                                            req.put("action", "delete");
+                                            ApiClient.post(AdminActivity.this, "/api/admin/groups/" + gid + "/action", req, new ApiClient.Callback() {
+                                                @Override public void onSuccess(int c, JSONObject d) { loadAdminCommunitiesTab(); }
+                                                @Override public void onError(int c, String m) { Ui.toast(AdminActivity.this, m); }
+                                            });
+                                        } catch (Exception ignored) {}
+                                    }
+                                });
+                                r.addView(del);
+                                gCard.addView(r);
+                            }
+                        }
+                        contentBox.addView(gCard);
+                    }
+                    @Override public void onError(int code2, String message2) {}
+                });
+            }
+            @Override public void onError(int code, String message) {}
+        });
+    }
+
+    // ==================== LEVEL 1 SUPER ADMIN: 5. REPORTS ====================
+    private void loadReportsTab() {
+        contentBox.removeAllViews();
+        contentBox.addView(Ui.sub(this, "⏳ ...", 13.5f));
+
+        ApiClient.get(this, "/api/admin/reports", new ApiClient.Callback() {
+            @Override
+            public void onSuccess(int code, JSONObject repData) {
+                contentBox.removeAllViews();
+                JSONArray reps = repData.optJSONArray("reports");
+                LinearLayout repCard = Ui.card(AdminActivity.this);
+                repCard.addView(Ui.title(AdminActivity.this, "⚖️ " + Lang.t(AdminActivity.this, "البلاغات", "Signalements", "Reports") + " (" + (reps != null ? reps.length() : 0) + ")", 15f));
+                if (reps == null || reps.length() == 0) {
+                    repCard.addView(Ui.sub(AdminActivity.this, "✅ " + Lang.t(AdminActivity.this, "لا توجد بلاغات معلقة.", "Aucun signalement.", "No pending reports."), 13f));
+                } else {
+                    for (int i = 0; i < reps.length(); i++) {
+                        final JSONObject r = reps.optJSONObject(i);
+                        if (r == null) continue;
+                        final int rid = r.optInt("id");
+
+                        LinearLayout row = new LinearLayout(AdminActivity.this);
+                        row.setOrientation(LinearLayout.VERTICAL);
+                        row.setPadding(0, Ui.dp(AdminActivity.this, 8), 0, Ui.dp(AdminActivity.this, 8));
+                        row.addView(Ui.title(AdminActivity.this, "🚩 [" + r.optString("status", "new") + "] " + r.optString("reason", "Report") + " — " + r.optString("target_type") + " #" + r.optInt("target_id"), 13.5f));
+                        String details = r.optString("details", "");
+                        if (details.length() > 0 && !"null".equals(details)) {
+                            row.addView(Ui.sub(AdminActivity.this, details, 12f));
+                        }
+
+                        LinearLayout act = new LinearLayout(AdminActivity.this);
+                        act.setOrientation(LinearLayout.HORIZONTAL);
+                        Button delTarget = Ui.dangerButton(AdminActivity.this, "🗑️ " + Lang.t(AdminActivity.this, "حذف المحتوى", "Supprimer", "Delete Target"));
+                        delTarget.setOnClickListener(new View.OnClickListener() {
+                            @Override
+                            public void onClick(View v) {
+                                resolveReport(rid, "resolved", "delete_target");
+                            }
+                        });
+                        act.addView(delTarget);
+
+                        Button dismiss = Ui.outlineButton(AdminActivity.this, Lang.t(AdminActivity.this, "تجاهل", "Ignorer", "Dismiss"));
+                        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                        dlp.setMarginStart(Ui.dp(AdminActivity.this, 6));
+                        dismiss.setLayoutParams(dlp);
+                        dismiss.setOnClickListener(new View.OnClickListener() {
+                            @Override
+                            public void onClick(View v) {
+                                resolveReport(rid, "rejected", "none");
+                            }
+                        });
+                        act.addView(dismiss);
+                        row.addView(act);
+                        repCard.addView(row);
+                    }
+                }
+                contentBox.addView(repCard);
+            }
+
+            @Override
+            public void onError(int code, String message) {
+                contentBox.removeAllViews();
+                contentBox.addView(Ui.errorRetryCard(AdminActivity.this, message, new Runnable() {
+                    @Override public void run() { loadReportsTab(); }
+                }));
+            }
+        });
+    }
+
+    private void resolveReport(int id, String status, String targetAction) {
+        try {
+            JSONObject b = new JSONObject();
+            b.put("status", status);
+            b.put("target_action", targetAction);
+            ApiClient.post(this, "/api/admin/reports/" + id + "/resolve", b, new ApiClient.Callback() {
+                @Override public void onSuccess(int code, JSONObject data) { loadReportsTab(); }
+                @Override public void onError(int code, String message) { Ui.toast(AdminActivity.this, message); }
             });
         } catch (Exception ignored) {}
     }
 
-    private TextView labelTv(String txt) {
-        TextView tv = Ui.title(this, txt, 12.5f);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.topMargin = Ui.dp(this, 10);
-        tv.setLayoutParams(lp);
-        return tv;
+    // ==================== LEVEL 1 SUPER ADMIN: 6. PLATFORM SETTINGS & AUDIT ====================
+    private void loadSettingsTab() {
+        contentBox.removeAllViews();
+        contentBox.addView(Ui.sub(this, "⏳ ...", 13.5f));
+
+        ApiClient.get(this, "/api/admin/settings", new ApiClient.Callback() {
+            @Override
+            public void onSuccess(int code, JSONObject data) {
+                contentBox.removeAllViews();
+                JSONObject s = data.optJSONObject("settings");
+                if (s == null) s = new JSONObject();
+
+                LinearLayout card = Ui.card(AdminActivity.this);
+                card.addView(Ui.title(AdminActivity.this, "⚙️ " + Lang.t(AdminActivity.this, "إعدادات المنصة الشاملة", "Paramètres de la Plateforme", "Platform Settings"), 15f));
+
+                final EditText etSite = Ui.input(AdminActivity.this, "Site Name", false, false);
+                etSite.setText(s.optString("site_name", "SETIFBOOK"));
+                addTopMargin(card, etSite, 8);
+
+                final EditText etDesc = Ui.input(AdminActivity.this, "Site Description", false, true);
+                etDesc.setText(s.optString("site_description", ""));
+                addTopMargin(card, etDesc, 6);
+
+                final CheckBox cbReg = new CheckBox(AdminActivity.this);
+                cbReg.setChecked(s.optBoolean("registration_enabled", true));
+                cbReg.setTextColor(Ui.textPrimary(AdminActivity.this));
+                cbReg.setText(Lang.t(AdminActivity.this, "السماح بتسجيل أعضاء جدد", "Inscription ouverte", "Allow New Registrations"));
+                card.addView(cbReg);
+
+                final CheckBox cbFriends = new CheckBox(AdminActivity.this);
+                cbFriends.setChecked(s.optBoolean("allow_friend_requests_global", true));
+                cbFriends.setTextColor(Ui.textPrimary(AdminActivity.this));
+                cbFriends.setText(Lang.t(AdminActivity.this, "تفعيل طلبات الصداقة", "Demandes d'amis actives", "Enable Friend Requests"));
+                card.addView(cbFriends);
+
+                final CheckBox cbWords = new CheckBox(AdminActivity.this);
+                cbWords.setChecked(s.optBoolean("block_banned_words", true));
+                cbWords.setTextColor(Ui.textPrimary(AdminActivity.this));
+                cbWords.setText(Lang.t(AdminActivity.this, "حظر الكلمات الممنوعة تلقائياً", "Bloquer mots interdits", "Block Banned Words"));
+                card.addView(cbWords);
+
+                final EditText etBanned = Ui.input(AdminActivity.this, Lang.t(AdminActivity.this, "قائمة الكلمات الممنوعة (مفصولة بفاصلة)", "Mots interdits (séparés par virgule)", "Banned words (comma-separated)"), false, true);
+                etBanned.setText(s.optString("banned_words", ""));
+                addTopMargin(card, etBanned, 6);
+
+                Button btnSave = Ui.primaryButton(AdminActivity.this, "💾 " + Lang.t(AdminActivity.this, "حفظ إعدادات المنصة", "Enregistrer", "Save Platform Settings"));
+                addTopMargin(card, btnSave, 10);
+                btnSave.setOnClickListener(new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        try {
+                            JSONObject req = new JSONObject();
+                            req.put("site_name", etSite.getText().toString().trim());
+                            req.put("site_description", etDesc.getText().toString().trim());
+                            req.put("registration_enabled", cbReg.isChecked());
+                            req.put("allow_friend_requests_global", cbFriends.isChecked());
+                            req.put("block_banned_words", cbWords.isChecked());
+                            req.put("banned_words", etBanned.getText().toString().trim());
+                            ApiClient.put(AdminActivity.this, "/api/admin/settings", req, new ApiClient.Callback() {
+                                @Override
+                                public void onSuccess(int c, JSONObject r) {
+                                    Ui.toast(AdminActivity.this, Lang.t(AdminActivity.this, "✅ تم حفظ الإعدادات!", "✅ Paramètres enregistrés !", "✅ Settings saved!"));
+                                }
+                                @Override public void onError(int c, String m) { Ui.toast(AdminActivity.this, m); }
+                            });
+                        } catch (Exception ignored) {}
+                    }
+                });
+                contentBox.addView(card);
+
+                // Recent Audit Logs
+                JSONArray logs = data.optJSONArray("audit_logs");
+                if (logs != null && logs.length() > 0) {
+                    LinearLayout lCard = Ui.card(AdminActivity.this);
+                    lCard.addView(Ui.title(AdminActivity.this, "📜 " + Lang.t(AdminActivity.this, "سجل العمليات الإدارية الأخير", "Journal d'audit", "Recent Audit Logs"), 14.5f));
+                    for (int i = 0; i < Math.min(logs.length(), 15); i++) {
+                        JSONObject lg = logs.optJSONObject(i);
+                        if (lg == null) continue;
+                        JSONObject ac = lg.optJSONObject("actor");
+                        String an = ac != null ? ac.optString("name", "") : "";
+                        lCard.addView(Ui.sub(AdminActivity.this, "• " + an + " → " + lg.optString("action") + " (" + Ui.shortTime(AdminActivity.this, lg.optString("created_at", "")) + ")", 12f));
+                    }
+                    contentBox.addView(lCard);
+                }
+            }
+            @Override
+            public void onError(int code, String message) {
+                contentBox.removeAllViews();
+                contentBox.addView(Ui.sub(AdminActivity.this, message, 13f));
+            }
+        });
     }
 
     private void addTopMargin(LinearLayout parent, View child, int dpTop) {
@@ -834,152 +1268,5 @@ public class AdminActivity extends Activity {
             if (codes[i].equals(code)) return names[i];
         }
         return names[0];
-    }
-
-    private void loadModeration() {
-        contentBox.removeAllViews();
-        contentBox.addView(Ui.sub(this, Lang.t(this, "⏳ جاري جلب البلاغات والأعضاء...", "⏳ Chargement...", "⏳ Loading..."), 13.5f));
-
-        ApiClient.get(this, "/api/admin/reports", new ApiClient.Callback() {
-            @Override
-            public void onSuccess(int code, JSONObject repData) {
-                contentBox.removeAllViews();
-                JSONArray reps = repData.optJSONArray("reports");
-                LinearLayout repCard = Ui.card(AdminActivity.this);
-                repCard.addView(Ui.title(AdminActivity.this, "⚖️ " + Lang.t(AdminActivity.this, "البلاغات المفتوحة", "Signalements ouverts", "Open Reports") + " (" + (reps != null ? reps.length() : 0) + ")", 15f));
-                if (reps == null || reps.length() == 0) {
-                    repCard.addView(Ui.sub(AdminActivity.this, Lang.t(AdminActivity.this, "✅ لا توجد بلاغات معلقة.", "✅ Aucun signalement en attente.", "✅ No pending reports."), 13f));
-                } else {
-                    for (int i = 0; i < reps.length(); i++) {
-                        final JSONObject r = reps.optJSONObject(i);
-                        if (r == null) continue;
-                        final int rid = r.optInt("id");
-
-                        LinearLayout row = new LinearLayout(AdminActivity.this);
-                        row.setOrientation(LinearLayout.VERTICAL);
-                        row.setPadding(0, Ui.dp(AdminActivity.this, 8), 0, Ui.dp(AdminActivity.this, 8));
-                        row.addView(Ui.title(AdminActivity.this, "🚩 " + r.optString("reason", "Report"), 13.5f));
-
-                        LinearLayout act = new LinearLayout(AdminActivity.this);
-                        act.setOrientation(LinearLayout.HORIZONTAL);
-                        Button delTarget = Ui.dangerButton(AdminActivity.this, Lang.t(AdminActivity.this, "🗑️ حذف المحتوى", "🗑️ Supprimer", "🗑️ Delete Target"));
-                        delTarget.setOnClickListener(new View.OnClickListener() {
-                            @Override
-                            public void onClick(View v) {
-                                resolveReport(rid, "delete_target");
-                            }
-                        });
-                        act.addView(delTarget);
-
-                        Button dismiss = Ui.outlineButton(AdminActivity.this, Lang.t(AdminActivity.this, "تجاهل", "Ignorer", "Dismiss"));
-                        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                        dlp.setMarginStart(Ui.dp(AdminActivity.this, 6));
-                        dismiss.setLayoutParams(dlp);
-                        dismiss.setOnClickListener(new View.OnClickListener() {
-                            @Override
-                            public void onClick(View v) {
-                                resolveReport(rid, "dismiss");
-                            }
-                        });
-                        act.addView(dismiss);
-                        row.addView(act);
-                        repCard.addView(row);
-                    }
-                }
-                contentBox.addView(repCard);
-                loadUsersList();
-            }
-
-            @Override
-            public void onError(int code, String message) {
-                contentBox.removeAllViews();
-                contentBox.addView(Ui.errorRetryCard(AdminActivity.this, message, new Runnable() {
-                    @Override
-                    public void run() {
-                        loadModeration();
-                    }
-                }));
-            }
-        });
-    }
-
-    private void resolveReport(int id, String action) {
-        try {
-            JSONObject b = new JSONObject();
-            b.put("action", action);
-            ApiClient.post(this, "/api/admin/reports/" + id + "/resolve", b, new ApiClient.Callback() {
-                @Override
-                public void onSuccess(int code, JSONObject data) {
-                    loadModeration();
-                }
-                @Override
-                public void onError(int code, String message) {
-                    Ui.toast(AdminActivity.this, message);
-                }
-            });
-        } catch (Exception ignored) {}
-    }
-
-    private void loadUsersList() {
-        ApiClient.get(this, "/api/admin/users", new ApiClient.Callback() {
-            @Override
-            public void onSuccess(int code, JSONObject data) {
-                JSONArray users = data.optJSONArray("users");
-                LinearLayout uCard = Ui.card(AdminActivity.this);
-                uCard.addView(Ui.title(AdminActivity.this, "👥 " + Lang.t(AdminActivity.this, "إدارة الأعضاء", "Gestion des membres", "Manage Members") + " (" + (users != null ? users.length() : 0) + ")", 15f));
-                if (users != null) {
-                    int myId = ApiClient.getCachedUser(AdminActivity.this).optInt("id", 0);
-                    for (int i = 0; i < Math.min(users.length(), 40); i++) {
-                        final JSONObject u = users.optJSONObject(i);
-                        if (u == null) continue;
-                        final int uid = u.optInt("id");
-                        final boolean isFounder = u.optBoolean("is_super_admin", false) || uid == myId;
-                        final String statusStr = u.optString("account_status", "active");
-                        final boolean restricted = !"active".equals(statusStr);
-
-                        LinearLayout row = new LinearLayout(AdminActivity.this);
-                        row.setOrientation(LinearLayout.HORIZONTAL);
-                        row.setGravity(Gravity.CENTER_VERTICAL);
-                        row.setPadding(0, Ui.dp(AdminActivity.this, 6), 0, Ui.dp(AdminActivity.this, 6));
-
-                        String tag = isFounder ? " 👑" : (u.optBoolean("is_doctor", false) ? " 🩺" : "");
-                        TextView tv = Ui.title(AdminActivity.this, u.optString("name", "") + tag, 13.5f);
-                        tv.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-                        row.addView(tv);
-
-                        if (!isFounder) {
-                            Button bBtn = restricted
-                                ? Ui.primaryButton(AdminActivity.this, Lang.t(AdminActivity.this, "تفعيل", "Activer", "Activate"))
-                                : Ui.dangerButton(AdminActivity.this, Lang.t(AdminActivity.this, "حظر", "Bannir", "Ban"));
-                            bBtn.setOnClickListener(new View.OnClickListener() {
-                                @Override
-                                public void onClick(View v) {
-                                    try {
-                                        JSONObject p = new JSONObject();
-                                        p.put("status", restricted ? "active" : "banned");
-                                        ApiClient.put(AdminActivity.this, "/api/admin/users/" + uid + "/status", p, new ApiClient.Callback() {
-                                            @Override
-                                            public void onSuccess(int code, JSONObject data) {
-                                                loadModeration();
-                                            }
-                                            @Override
-                                            public void onError(int code, String message) {
-                                                Ui.toast(AdminActivity.this, message);
-                                            }
-                                        });
-                                    } catch (Exception ignored) {}
-                                }
-                            });
-                            row.addView(bBtn);
-                        }
-                        uCard.addView(row);
-                    }
-                }
-                contentBox.addView(uCard);
-            }
-
-            @Override
-            public void onError(int code, String message) {}
-        });
     }
 }

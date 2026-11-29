@@ -621,6 +621,15 @@ class SuperAdminApiController extends Controller
         $actor = $request->user();
         $report = Report::findOrFail($reportId);
 
+        if (!$request->exists('status') && $request->exists('action')) {
+            $act = (string) $request->input('action');
+            if ($act === 'dismiss') {
+                $request->merge(['status' => 'rejected', 'target_action' => 'none']);
+            } else {
+                $request->merge(['status' => 'resolved', 'target_action' => $act]);
+            }
+        }
+
         $validated = $request->validate([
             'status' => 'required|in:new,in_review,resolved,rejected',
             'admin_notes' => 'nullable|string|max:2000',

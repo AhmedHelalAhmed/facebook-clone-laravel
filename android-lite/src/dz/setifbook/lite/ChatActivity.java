@@ -102,6 +102,34 @@ public class ChatActivity extends Activity {
             }
         });
 
+        Button delConvBtn = Ui.topActionChip(this, "🗑️", false);
+        delConvBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                new android.app.AlertDialog.Builder(ChatActivity.this)
+                    .setTitle("🗑️ " + Lang.t(ChatActivity.this, "حذف المحادثة", "Supprimer la conversation", "Delete Conversation"))
+                    .setMessage(Lang.t(ChatActivity.this, "هل تريد حذف هذه المحادثة؟", "Voulez-vous supprimer cette conversation ?", "Delete this conversation?"))
+                    .setPositiveButton(Lang.t(ChatActivity.this, "حذف", "Supprimer", "Delete"), new android.content.DialogInterface.OnClickListener() {
+                        @Override
+                        public void onClick(android.content.DialogInterface d, int w) {
+                            ApiClient.delete(ChatActivity.this, "/api/conversations/" + conversationId, new ApiClient.Callback() {
+                                @Override
+                                public void onSuccess(int code, JSONObject data) {
+                                    Ui.toast(ChatActivity.this, Lang.t(ChatActivity.this, "✅ تم حذف المحادثة", "✅ Conversation supprimée", "✅ Conversation deleted"));
+                                    finish();
+                                }
+                                @Override
+                                public void onError(int code, String message) {
+                                    Ui.toast(ChatActivity.this, message);
+                                }
+                            });
+                        }
+                    })
+                    .setNegativeButton(Lang.t(ChatActivity.this, "إلغاء", "Annuler", "Cancel"), null)
+                    .show();
+            }
+        });
+
         root.addView(Ui.cleanTopBar(
             this,
             (partnerOnline ? "🟢 " : "💬 ") + partnerName,
@@ -111,7 +139,7 @@ public class ChatActivity extends Activity {
                     finish();
                 }
             },
-            new View[]{refreshBtn},
+            new View[]{refreshBtn, delConvBtn},
             av
         ));
 

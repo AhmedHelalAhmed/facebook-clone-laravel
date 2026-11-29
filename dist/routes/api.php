@@ -30,6 +30,7 @@ Route::middleware('auth:api')->namespace('Api')->group(function () {
 
     // Doctor-ONLY Medical AI Publishing Endpoints (Strictly enforced by MedicalApiController::ensureDoctor)
     Route::post('/medical/ai/fetch-translate', 'MedicalApiController@fetchAndTranslate');
+    Route::post('/medical/ai/search-generate', 'MedicalApiController@searchAndGenerate');
     Route::post('/medical/posts', 'MedicalApiController@store');
     Route::delete('/medical/posts/{id}', 'MedicalApiController@destroy')->where('id', '[0-9]+');
 

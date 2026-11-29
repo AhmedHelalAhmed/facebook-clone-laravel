@@ -1,5 +1,6 @@
 package dz.setifbook.lite;
 
+import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Context;
 import android.content.DialogInterface;
@@ -8,12 +9,14 @@ import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.os.Build;
 import android.text.InputType;
 import android.text.TextUtils;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.Window;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.ImageView;
@@ -210,7 +213,31 @@ public class Ui {
         return cleanTopBarFull(ctx, brandText, onBack, trailingViews, null, outTitleRef);
     }
 
+    public static void applySystemBars(Context ctx) {
+        if (!(ctx instanceof Activity) || Build.VERSION.SDK_INT < 21) return;
+        try {
+            Activity act = (Activity) ctx;
+            Window w = act.getWindow();
+            if (w == null) return;
+            boolean dark = ApiClient.isDark(ctx);
+            int barCol = bgCard(ctx);
+            w.setStatusBarColor(barCol);
+            w.setNavigationBarColor(barCol);
+            if (Build.VERSION.SDK_INT >= 23) {
+                View decor = w.getDecorView();
+                int flags = decor.getSystemUiVisibility();
+                if (!dark) {
+                    flags |= 0x00002000; // View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
+                } else {
+                    flags &= ~0x00002000;
+                }
+                decor.setSystemUiVisibility(flags);
+            }
+        } catch (Exception ignored) {}
+    }
+
     public static LinearLayout cleanTopBarFull(Context ctx, String brandText, final Runnable onBack, View[] trailingViews, ImageView leadingIcon, TextView[] outTitleRef) {
+        applySystemBars(ctx);
         LinearLayout wrap = new LinearLayout(ctx);
         wrap.setOrientation(LinearLayout.VERTICAL);
         wrap.setBackgroundColor(bgCard(ctx));
@@ -589,22 +616,172 @@ public class Ui {
             .show();
     }
 
+    public static void showReportDialog(final Context ctx, final String targetType, final int targetId, String targetTitle) {
+        LinearLayout box = new LinearLayout(ctx);
+        box.setOrientation(LinearLayout.VERTICAL);
+        int p = dp(ctx, 14);
+        box.setPadding(p, p, p, p);
+
+        if (targetTitle != null && targetTitle.length() > 0) {
+            box.addView(sub(ctx, "🎯 " + targetType.toUpperCase() + " #" + targetId + " — " + targetTitle, 12f));
+        }
+
+        final String[] reasons = new String[]{
+            "Spam or misleading content",
+            "Harassment or hate speech",
+            "Violence or harmful behavior",
+            "Inappropriate media or nudity",
+            "Impersonation or fake account",
+            "Other policy violation"
+        };
+        final String[] reasonLabels = new String[]{
+            Lang.t(ctx, "🚫 محتوى مزعج أو مضلل (Spam)", "🚫 Spam / Contenu trompeur", "🚫 Spam or misleading content"),
+            Lang.t(ctx, "⚠️ إساءة أو خطاب كراهية", "⚠️ Harcèlement / Discours haineux", "⚠️ Harassment or hate speech"),
+            Lang.t(ctx, "🛑 عنف أو سلوك ضار", "🛑 Violence / Comportement dangereux", "🛑 Violence or harmful behavior"),
+            Lang.t(ctx, "🔞 وسائط أو محتوى غير لائق", "🔞 Contenu inapproprié", "🔞 Inappropriate media"),
+            Lang.t(ctx, "🎭 انتحال شخصية أو حساب وهمي", "🎭 Usurpation / Faux compte", "🎭 Impersonation or fake account"),
+            Lang.t(ctx, "🚩 مخالفة أخرى لمعايير المنصة", "🚩 Autre infraction", "🚩 Other policy violation")
+        };
+        final int[] selIdx = new int[]{0};
+
+        final Button btnReason = outlineButton(ctx, reasonLabels[0]);
+        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        rlp.topMargin = dp(ctx, 8);
+        btnReason.setLayoutParams(rlp);
+        btnReason.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                new AlertDialog.Builder(ctx)
+                    .setTitle(Lang.t(ctx, "اختر سبب البلاغ", "Motif du signalement", "Report Reason"))
+                    .setItems(reasonLabels, new DialogInterface.OnClickListener() {
+                        @Override
+                        public void onClick(DialogInterface d, int w) {
+                            selIdx[0] = w;
+                            btnReason.setText(reasonLabels[w]);
+                        }
+                    }).show();
+            }
+        });
+        box.addView(btnReason);
+
+        final EditText etDetails = input(ctx, Lang.t(ctx, "تفاصيل إضافية للإدارة (اختياري)...", "Détails supplémentaires (optionnel)...", "Additional details (optional)..."), false, true);
+        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        dlp.topMargin = dp(ctx, 8);
+        etDetails.setLayoutParams(dlp);
+        box.addView(etDetails);
+
+        new AlertDialog.Builder(ctx)
+            .setTitle("🚩 " + Lang.t(ctx, "إرسال بلاغ للإدارة", "Signaler un contenu", "Submit Report"))
+            .setView(box)
+            .setPositiveButton(Lang.t(ctx, "إرسال البلاغ", "Envoyer", "Submit"), new DialogInterface.OnClickListener() {
+                @Override
+                public void onClick(DialogInterface dialog, int which) {
+                    try {
+                        JSONObject rep = new JSONObject();
+                        rep.put("target_type", targetType);
+                        rep.put("target_id", targetId);
+                        rep.put("reason", reasons[selIdx[0]]);
+                        rep.put("details", etDetails.getText().toString().trim());
+                        ApiClient.post(ctx, "/api/reports", rep, new ApiClient.Callback() {
+                            @Override
+                            public void onSuccess(int code, JSONObject data) {
+                                toast(ctx, Lang.t(ctx, "✅ تم إرسال البلاغ للإدارة بنجاح.", "✅ Signalement envoyé.", "✅ Report submitted."));
+                            }
+                            @Override
+                            public void onError(int code, String message) {
+                                toast(ctx, message);
+                            }
+                        });
+                    } catch (Exception ignored) {}
+                }
+            })
+            .setNegativeButton(Lang.t(ctx, "إلغاء", "Annuler", "Cancel"), null)
+            .show();
+    }
+
+    private static void promptEditPost(final Context ctx, final JSONObject post, final Runnable onRefreshNeeded) {
+        final int postId = post.optInt("id");
+        LinearLayout box = new LinearLayout(ctx);
+        box.setOrientation(LinearLayout.VERTICAL);
+        int p = dp(ctx, 14);
+        box.setPadding(p, p, p, p);
+
+        final EditText etBody = input(ctx, Lang.t(ctx, "نص المنشور...", "Contenu de la publication...", "Post content..."), false, true);
+        etBody.setText("null".equals(post.optString("body", "")) ? "" : post.optString("body", ""));
+        box.addView(etBody);
+
+        final String[] vis = new String[]{post.optString("visibility", "public")};
+        final Button btnVis = outlineButton(ctx, "friends".equals(vis[0])
+            ? Lang.t(ctx, "👥 الخصوصية: الأصدقاء فقط", "👥 Visibilité : Amis", "👥 Visibility: Friends")
+            : Lang.t(ctx, "🌍 الخصوصية: عام للجميع", "🌍 Visibilité : Public", "🌍 Visibility: Public"));
+        LinearLayout.LayoutParams vlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        vlp.topMargin = dp(ctx, 8);
+        btnVis.setLayoutParams(vlp);
+        btnVis.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                vis[0] = "public".equals(vis[0]) ? "friends" : "public";
+                btnVis.setText("friends".equals(vis[0])
+                    ? Lang.t(ctx, "👥 الخصوصية: الأصدقاء فقط", "👥 Visibilité : Amis", "👥 Visibility: Friends")
+                    : Lang.t(ctx, "🌍 الخصوصية: عام للجميع", "🌍 Visibilité : Public", "🌍 Visibility: Public"));
+            }
+        });
+        box.addView(btnVis);
+
+        new AlertDialog.Builder(ctx)
+            .setTitle("✏️ " + Lang.t(ctx, "تعديل المنشور", "Modifier la publication", "Edit Post"))
+            .setView(box)
+            .setPositiveButton(Lang.t(ctx, "حفظ", "Enregistrer", "Save"), new DialogInterface.OnClickListener() {
+                @Override
+                public void onClick(DialogInterface dialog, int which) {
+                    try {
+                        JSONObject req = new JSONObject();
+                        req.put("body", etBody.getText().toString().trim());
+                        req.put("visibility", vis[0]);
+                        ApiClient.put(ctx, "/api/posts/" + postId, req, new ApiClient.Callback() {
+                            @Override
+                            public void onSuccess(int code, JSONObject data) {
+                                toast(ctx, Lang.t(ctx, "✅ تم تحديث المنشور!", "✅ Publication mise à jour !", "✅ Post updated!"));
+                                if (onRefreshNeeded != null) onRefreshNeeded.run();
+                            }
+                            @Override
+                            public void onError(int code, String message) {
+                                toast(ctx, message);
+                            }
+                        });
+                    } catch (Exception ignored) {}
+                }
+            })
+            .setNegativeButton(Lang.t(ctx, "إلغاء", "Annuler", "Cancel"), null)
+            .show();
+    }
+
     private static void showPostMenu(final Context ctx, final JSONObject post, final Runnable onRefreshNeeded) {
         final int postId = post.optInt("id");
-        final boolean canDelete = post.optBoolean("can_delete", false) || post.optBoolean("is_mine", false) || ApiClient.getCachedUser(ctx).optBoolean("is_super_admin", false);
+        final int myId = ApiClient.getCachedUser(ctx).optInt("id", 0);
+        JSONObject author = post.optJSONObject("author") != null ? post.optJSONObject("author") : post.optJSONObject("user");
+        final boolean isMine = post.optBoolean("is_mine", false) || (author != null && author.optInt("id") == myId && myId > 0);
+        final boolean canEdit = post.optBoolean("can_edit", isMine);
+        final boolean canDelete = post.optBoolean("can_delete", false) || isMine || ApiClient.getCachedUser(ctx).optBoolean("is_super_admin", false);
+
         final String saveItem = Lang.t(ctx, "🔖 حفظ / إلغاء حفظ المنشور", "🔖 Enregistrer / Retirer", "🔖 Save / Unsave Post");
+        final String editItem = Lang.t(ctx, "✏️ تعديل المنشور", "✏️ Modifier la publication", "✏️ Edit Post");
         final String repItem = Lang.t(ctx, "🚩 الإبلاغ عن المنشور", "🚩 Signaler la publication", "🚩 Report Post");
         final String delItem = Lang.t(ctx, "🗑️ حذف المنشور", "🗑️ Supprimer la publication", "🗑️ Delete Post");
 
-        final String[] items = canDelete
-            ? new String[]{saveItem, repItem, delItem}
-            : new String[]{saveItem, repItem};
+        final java.util.ArrayList<String> list = new java.util.ArrayList<String>();
+        final java.util.ArrayList<String> codes = new java.util.ArrayList<String>();
+        list.add(saveItem); codes.add("save");
+        if (canEdit) { list.add(editItem); codes.add("edit"); }
+        list.add(repItem); codes.add("report");
+        if (canDelete) { list.add(delItem); codes.add("delete"); }
 
         new AlertDialog.Builder(ctx)
-            .setItems(items, new DialogInterface.OnClickListener() {
+            .setItems(list.toArray(new String[0]), new DialogInterface.OnClickListener() {
                 @Override
                 public void onClick(DialogInterface dialog, int which) {
-                    if (which == 0) {
+                    String act = codes.get(which);
+                    if ("save".equals(act)) {
                         ApiClient.post(ctx, "/api/posts/" + postId + "/save", new JSONObject(), new ApiClient.Callback() {
                             @Override
                             public void onSuccess(int code, JSONObject data) {
@@ -618,24 +795,11 @@ public class Ui {
                                 toast(ctx, message);
                             }
                         });
-                    } else if (which == 1) {
-                        try {
-                            JSONObject rep = new JSONObject();
-                            rep.put("target_type", "post");
-                            rep.put("target_id", postId);
-                            rep.put("reason", "Community guidelines violation");
-                            ApiClient.post(ctx, "/api/reports", rep, new ApiClient.Callback() {
-                                @Override
-                                public void onSuccess(int code, JSONObject data) {
-                                    toast(ctx, Lang.t(ctx, "تم إرسال البلاغ للإدارة.", "Signalement envoyé.", "Report submitted."));
-                                }
-                                @Override
-                                public void onError(int code, String message) {
-                                    toast(ctx, message);
-                                }
-                            });
-                        } catch (Exception ignored) {}
-                    } else if (which == 2 && canDelete) {
+                    } else if ("edit".equals(act)) {
+                        promptEditPost(ctx, post, onRefreshNeeded);
+                    } else if ("report".equals(act)) {
+                        showReportDialog(ctx, "post", postId, post.optString("body", ""));
+                    } else if ("delete".equals(act)) {
                         ApiClient.delete(ctx, "/api/posts/" + postId, new ApiClient.Callback() {
                             @Override
                             public void onSuccess(int code, JSONObject data) {

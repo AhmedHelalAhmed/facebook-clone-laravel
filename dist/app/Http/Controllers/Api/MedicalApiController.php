@@ -90,40 +90,138 @@ class MedicalApiController extends Controller
     }
 
     /**
-     * Public listing of French AI medical publications classified by specialty (Guest-accessible!).
+     * Ensure any French medical post previously published to `posts` (starting with "🩺 [") is also indexed in `medical_posts`.
+     */
+    private function syncOrphanMedicalFeedPosts(): void
+    {
+        try {
+            $linkedPostIds = MedicalPost::whereNotNull('post_id')->pluck('post_id')->map('intval')->all();
+            $orphans = Post::where('body', 'like', '🩺 [%')
+                ->when(!empty($linkedPostIds), function ($q) use ($linkedPostIds) {
+                    $q->whereNotIn('id', $linkedPostIds);
+                })
+                ->orderBy('id', 'desc')
+                ->limit(30)
+                ->get();
+
+            foreach ($orphans as $p) {
+                $lines = preg_split('/\r\n|\r|\n/', trim((string) $p->body));
+                $firstLine = trim((string) ($lines[0] ?? 'Publication médicale'));
+                $titleFr = preg_replace('/^🩺\s*\[[^\]]+\]\s*[—\-:]?\s*/u', '', $firstLine) ?: $firstLine;
+                $topic = MedicalAiService::analyzeMedicalTopic($p->body, 'medecine_generale');
+                MedicalPost::create([
+                    'doctor_id' => $p->user_id,
+                    'post_id' => $p->id,
+                    'specialty' => $topic['specialty'],
+                    'title_fr' => mb_substr($titleFr, 0, 440),
+                    'summary_fr' => trim((string) $p->body),
+                    'original_language' => 'en',
+                    'source_name' => 'PubMed / Portail Médical SETIFBOOK',
+                ]);
+            }
+        } catch (\Throwable $e) {
+            // Safe no-op if schema is mid-migration
+        }
+    }
+
+    private function applyMedicalSearchFilter($query, string $q): void
+    {
+        $rawLower = mb_strtolower(trim($q), 'UTF-8');
+        $norm = MedicalAiService::normalizeSearchText($q);
+        $topic = MedicalAiService::analyzeMedicalTopic($q, 'medecine_generale');
+
+        $terms = array_values(array_unique(array_filter(array_merge(
+            [$rawLower, $norm],
+            $topic['fr_terms'] ?? [],
+            $topic['matched'] ? [$topic['specialty']] : []
+        ), function ($t) {
+            return is_string($t) && mb_strlen(trim($t)) >= 2;
+        })));
+
+        if (empty($terms)) {
+            return;
+        }
+
+        $query->where(function ($sub) use ($terms) {
+            foreach ($terms as $term) {
+                $needle = '%' . mb_strtolower($term, 'UTF-8') . '%';
+                $sub->orWhereRaw('LOWER(title_fr) LIKE ?', [$needle])
+                    ->orWhereRaw('LOWER(summary_fr) LIKE ?', [$needle])
+                    ->orWhereRaw("LOWER(COALESCE(key_points_fr, '')) LIKE ?", [$needle])
+                    ->orWhereRaw("LOWER(COALESCE(original_title, '')) LIKE ?", [$needle])
+                    ->orWhereRaw("LOWER(COALESCE(specialty, '')) LIKE ?", [$needle])
+                    ->orWhereRaw("LOWER(COALESCE(source_name, '')) LIKE ?", [$needle]);
+            }
+        });
+    }
+
+    /**
+     * Public listing of French AI medical publications classified by specialty (Guest-accessible!),
+     * with accent-smart cross-specialty search AND optional Doctor Auto-Generation when a searched topic has 0 results.
      */
     public function index(Request $request)
     {
+        $this->syncOrphanMedicalFeedPosts();
+
+        $viewer = $this->resolveViewer($request);
         $specialty = trim((string) $request->query('specialty', ''));
         $q = trim((string) $request->query('q', ''));
         $doctorId = (int) $request->query('doctor_id', 0);
+        $autoGenerate = $request->boolean('auto_generate');
 
-        $query = MedicalPost::with(['doctor.userRoles.role']);
+        $buildQuery = function (string $specFilter) use ($q, $doctorId) {
+            $qry = MedicalPost::with(['doctor.userRoles.role']);
+            if ($specFilter !== '' && $specFilter !== 'all') {
+                $qry->where('specialty', $specFilter);
+            }
+            if ($doctorId > 0) {
+                $qry->where('doctor_id', $doctorId);
+            }
+            if ($q !== '') {
+                $this->applyMedicalSearchFilter($qry, $q);
+            }
+            return $qry;
+        };
 
-        if ($specialty !== '' && $specialty !== 'all') {
-            $query->where('specialty', $specialty);
-        }
-        if ($doctorId > 0) {
-            $query->where('doctor_id', $doctorId);
-        }
-        if ($q !== '') {
-            $needle = '%' . mb_strtolower($q) . '%';
-            $query->where(function ($sub) use ($needle) {
-                $sub->whereRaw('LOWER(title_fr) LIKE ?', [$needle])
-                    ->orWhereRaw('LOWER(summary_fr) LIKE ?', [$needle])
-                    ->orWhereRaw("LOWER(COALESCE(original_title, '')) LIKE ?", [$needle])
-                    ->orWhereRaw("LOWER(COALESCE(source_name, '')) LIKE ?", [$needle]);
-            });
+        $broadenedFromSpecialty = null;
+        $rows = $buildQuery($specialty)->orderBy('created_at', 'desc')->orderBy('id', 'desc')->limit(60)->get();
+
+        // If user searched `q` while a specialty chip was active and got 0 rows, broaden across ALL specialties automatically!
+        if ($rows->isEmpty() && $q !== '' && $specialty !== '' && $specialty !== 'all') {
+            $allSpecRows = $buildQuery('all')->orderBy('created_at', 'desc')->orderBy('id', 'desc')->limit(60)->get();
+            if ($allSpecRows->isNotEmpty()) {
+                $rows = $allSpecRows;
+                $broadenedFromSpecialty = $specialty;
+            }
         }
 
-        $items = $query->orderBy('created_at', 'desc')
-            ->orderBy('id', 'desc')
-            ->limit(60)
-            ->get()
-            ->map(function (MedicalPost $mp) {
-                return MedicalAiService::serialize($mp);
-            })
-            ->values();
+        // AUTO-GENERATE ON MEDICAL TOPIC SEARCH (Doctors-Only AI Service!)
+        $autoGenerated = false;
+        $autoError = null;
+        if ($rows->isEmpty() && $q !== '' && mb_strlen($q) >= 2 && $autoGenerate && $viewer && $viewer->isDoctor()) {
+            $genResult = $this->generateAndPersistFromTopic($viewer, $q, ($specialty !== '' && $specialty !== 'all') ? $specialty : null, 1, 'personal');
+            if (!empty($genResult['published'])) {
+                $autoGenerated = true;
+                $items = collect($genResult['published'])->values();
+                $countsBySpec = MedicalPost::select('specialty', DB::raw('COUNT(*) as c'))
+                    ->groupBy('specialty')
+                    ->pluck('c', 'specialty')
+                    ->all();
+
+                return response()->json([
+                    'medical_posts' => $items,
+                    'auto_generated' => true,
+                    'inferred_specialty' => $genResult['inferred_specialty'] ?? null,
+                    'specialty_counts' => $countsBySpec,
+                    'total_count' => array_sum(array_map('intval', $countsBySpec)),
+                ]);
+            }
+            $autoError = $genResult['error'] ?? null;
+        }
+
+        $items = $rows->map(function (MedicalPost $mp) {
+            return MedicalAiService::serialize($mp);
+        })->values();
 
         $countsBySpec = MedicalPost::select('specialty', DB::raw('COUNT(*) as c'))
             ->groupBy('specialty')
@@ -132,9 +230,106 @@ class MedicalApiController extends Controller
 
         return response()->json([
             'medical_posts' => $items,
+            'broadened_from_specialty' => $broadenedFromSpecialty,
+            'auto_generated' => $autoGenerated,
+            'auto_generate_error' => $autoError,
+            'can_auto_generate' => (bool) ($viewer && $viewer->isDoctor()),
             'specialty_counts' => $countsBySpec,
             'total_count' => array_sum(array_map('intval', $countsBySpec)),
         ]);
+    }
+
+    /**
+     * Doctor-ONLY: Instant 1-tap or automatic Search-and-Generate for any medical topic in any language -> French DB + Portal.
+     */
+    public function searchAndGenerate(Request $request)
+    {
+        $doctor = $request->user();
+        if ($deny = $this->ensureDoctor($doctor)) {
+            return $deny;
+        }
+
+        $validated = $request->validate([
+            'q' => 'required|string|min:2|max:400',
+            'specialty' => 'nullable|string|max:80',
+            'count' => 'nullable|integer|min:1|max:3',
+            'target_type' => 'nullable|in:personal,page,group,portal_only',
+            'page_id' => 'nullable|integer|exists:pages,id',
+            'group_id' => 'nullable|integer|exists:groups,id',
+        ]);
+
+        $res = $this->generateAndPersistFromTopic(
+            $doctor,
+            trim($validated['q']),
+            $validated['specialty'] ?? null,
+            (int) ($validated['count'] ?? 1),
+            $validated['target_type'] ?? 'personal',
+            isset($validated['page_id']) ? (int) $validated['page_id'] : null,
+            isset($validated['group_id']) ? (int) $validated['group_id'] : null
+        );
+
+        if (empty($res['published'])) {
+            return response()->json([
+                'message' => $res['error'] ?: 'تعذر التوليد التلقائي لهذا الموضوع الطبي حالياً.',
+            ], 422);
+        }
+
+        return response()->json([
+            'medical_posts' => $res['published'],
+            'published' => $res['published'],
+            'published_count' => count($res['published']),
+            'auto_generated' => true,
+            'inferred_specialty' => $res['inferred_specialty'],
+        ]);
+    }
+
+    private function generateAndPersistFromTopic($doctor, string $topicQuery, ?string $preferredSpec = null, int $count = 1, string $targetType = 'personal', ?int $pageId = null, ?int $groupId = null): array
+    {
+        $topicAnalysis = MedicalAiService::analyzeMedicalTopic($topicQuery, $preferredSpec ?: ($doctor->medical_specialty ?: 'medecine_generale'));
+        $targetSpec = ($preferredSpec && $preferredSpec !== 'all' && !$topicAnalysis['matched'])
+            ? $preferredSpec
+            : $topicAnalysis['specialty'];
+        if (!in_array($targetSpec, MedicalAiService::validSpecialtySlugs(), true)) {
+            $targetSpec = 'medecine_generale';
+        }
+
+        $fetched = MedicalAiService::fetchFromTrustedSource('pubmed', $targetSpec, $topicQuery, max(1, min(3, $count)));
+        if (!$fetched['ok'] || empty($fetched['articles'])) {
+            return ['published' => [], 'inferred_specialty' => $targetSpec, 'error' => $fetched['error'] ?? 'Source fetch failed'];
+        }
+
+        $published = [];
+        $lastErr = null;
+        foreach ($fetched['articles'] as $raw) {
+            $tr = MedicalAiService::translateAndSynthesizeToFrench($raw, $targetSpec, null);
+            if (!$tr['ok']) {
+                $lastErr = $tr['error'] ?? 'AI translation failed';
+                continue;
+            }
+            $draft = [
+                'specialty' => $tr['specialty'] ?? $targetSpec,
+                'title_fr' => $tr['title_fr'],
+                'summary_fr' => $tr['summary_fr'],
+                'key_points_fr' => $tr['key_points_fr'] ?? [],
+                'original_title' => $raw['title'] ?? null,
+                'original_language' => $tr['original_language'] ?? ($raw['original_language'] ?? 'en'),
+                'source_name' => $raw['source_name'] ?? 'PubMed / NIH',
+                'source_url' => $raw['source_url'] ?? null,
+                'journal' => $raw['journal'] ?? null,
+                'authors' => $raw['authors'] ?? null,
+                'doi' => $raw['doi'] ?? null,
+                'published_at_source' => $raw['published_date'] ?? null,
+                'ai_model' => $tr['model'] ?? null,
+            ];
+            $mp = $this->persistMedicalPost($doctor, $draft, $targetType, $pageId, $groupId);
+            $published[] = MedicalAiService::serialize($mp);
+        }
+
+        return [
+            'published' => $published,
+            'inferred_specialty' => $published[0]['specialty'] ?? $targetSpec,
+            'error' => $lastErr,
+        ];
     }
 
     /**

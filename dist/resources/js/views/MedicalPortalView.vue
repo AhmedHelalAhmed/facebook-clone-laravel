@@ -205,14 +205,29 @@
                     🗂️ {{ tr('Filtrer par Spécialité Médicale', 'تصنيف المنشورات حسب الاختصاصات الطبية', 'Filter by Medical Specialty') }}
                     <span class="text-emerald-700 dark:text-emerald-400">({{ totalCount }})</span>
                 </h2>
-                <form @submit.prevent="loadPosts" class="flex items-center gap-1.5 w-full sm:w-auto">
+                <form @submit.prevent="submitSearch" class="flex items-center gap-1.5 w-full sm:w-auto">
                     <input
                         v-model="searchQ"
                         type="text"
-                        :placeholder="tr('Rechercher en français (ex: diabète, AVC)...', 'ابحث في المقالات الطبية المترجمة...', 'Search French medical posts...')"
-                        class="sb-input h-9 text-xs sm:w-64">
-                    <button type="submit" class="px-3 h-9 rounded-xl bg-emerald-700 text-white text-xs font-extrabold shrink-0">🔍</button>
+                        :placeholder="tr('Rechercher un sujet médical (génération IA auto)...', 'ابحث عن أي موضوع طبي (توليد وترجمة تلقائية للأطباء)...', 'Search any medical topic (auto AI generation)...')"
+                        class="sb-input h-9 text-xs sm:w-72">
+                    <button type="submit" :disabled="loading || autoGenerating" class="px-3 h-9 rounded-xl bg-emerald-700 text-white text-xs font-extrabold shrink-0">
+                        {{ autoGenerating ? '⏳' : '🔍' }}
+                    </button>
                 </form>
+            </div>
+
+            <div v-if="isDoctor && searchQ.trim().length >= 2 && !loading" class="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-xl bg-emerald-50/80 dark:bg-slate-800 border border-emerald-200 dark:border-slate-700 text-xs">
+                <span class="font-bold text-emerald-900 dark:text-emerald-200">
+                    🧬 {{ tr('Recherche intelligente médicale active pour :', 'البحث والتوليد الطبي الذكي للموضوع:', 'Smart Medical AI Search for:') }}
+                    « {{ searchQ.trim() }} »
+                </span>
+                <button
+                    @click="generateFromSearchNow"
+                    :disabled="autoGenerating"
+                    class="px-3 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 disabled:opacity-60 text-white font-extrabold text-xs shadow-sm">
+                    {{ autoGenerating ? '⏳ Traduction IA...' : tr('⚡ Générer une nouvelle étude en Français', '⚡ توليد وترجمة دراسة جديدة بالفرنسية حول هذا الموضوع', '⚡ Generate New French Study') }}
+                </button>
             </div>
 
             <div class="flex items-center gap-1.5 overflow-x-auto pb-1.5">
@@ -237,8 +252,10 @@
         </div>
 
         <!-- MEDICAL POSTS LIST (Always rendered cleanly in French scientific layout) -->
-        <div v-if="loading" class="sb-card-subtle p-10 text-center font-extrabold text-emerald-700">
-            ⏳ {{ tr('Chargement des publications médicales...', 'جاري تحميل المنشورات الطبية المصنفة...', 'Loading medical publications...') }}
+        <div v-if="loading || autoGenerating" class="sb-card-subtle p-10 text-center font-extrabold text-emerald-700 space-y-2">
+            <div>⏳ {{ autoGenerating
+                ? tr('Recherche PubMed/EuropePMC & Traduction IA automatique en Français en cours...', 'جاري البحث التلقائي في المصادر الطبية الموثوقة وترجمة الدراسة إلى الفرنسية وحفظها...', 'Auto-fetching verified study & translating to French...')
+                : tr('Chargement des publications médicales...', 'جاري تحميل المنشورات الطبية المصنفة...', 'Loading medical publications...') }}</div>
         </div>
 
         <div v-else-if="posts.length === 0" class="sb-card-subtle p-10 text-center space-y-2">
@@ -345,6 +362,7 @@ export default {
             posts: [],
             showStudio: false,
             fetchingAi: false,
+            autoGenerating: false,
             publishingDrafts: false,
             drafts: [],
             studio: {
@@ -401,8 +419,16 @@ export default {
                 }
             } catch (e) {}
         },
-        async loadPosts() {
+        async submitSearch() {
+            if (this.searchQ.trim()) {
+                this.selectedSpecialty = 'all';
+            }
+            await this.loadPosts(true);
+        },
+        async loadPosts(fromSearch = false) {
             this.loading = true;
+            const willAutoGen = Boolean(fromSearch && this.isDoctor && this.searchQ.trim().length >= 2);
+            if (willAutoGen) this.autoGenerating = true;
             try {
                 const params = {};
                 if (this.selectedSpecialty && this.selectedSpecialty !== 'all') {
@@ -410,19 +436,57 @@ export default {
                 }
                 if (this.searchQ.trim()) {
                     params.q = this.searchQ.trim();
+                    if (willAutoGen) {
+                        params.auto_generate = 1;
+                    }
                 }
                 const { data } = await axios.get('/api/medical/posts', { params });
                 this.posts = data.medical_posts || [];
                 this.specialtyCounts = data.specialty_counts || {};
                 this.totalCount = data.total_count || 0;
+                if (data.auto_generated) {
+                    this.$store.dispatch('showToast', this.tr(
+                        'Étude médicale trouvée, traduite en Français et enregistrée automatiquement !',
+                        'تم جلب وترجمة وحفظ دراسة طبية موثوقة بالفرنسية تلقائياً حول موضوع بحثك!',
+                        'Verified medical study auto-translated to French & saved!'
+                    ));
+                }
             } catch (e) {
             } finally {
                 this.loading = false;
+                this.autoGenerating = false;
+            }
+        },
+        async generateFromSearchNow() {
+            const q = this.searchQ.trim();
+            if (q.length < 2) return;
+            this.autoGenerating = true;
+            try {
+                const { data } = await axios.post('/api/medical/ai/search-generate', {
+                    q,
+                    specialty: this.selectedSpecialty !== 'all' ? this.selectedSpecialty : undefined,
+                    count: 1,
+                    target_type: 'personal',
+                });
+                if (data.published && data.published.length > 0) {
+                    this.selectedSpecialty = 'all';
+                    await this.loadPosts(false);
+                    this.$store.dispatch('showToast', this.tr(
+                        'Nouvelle étude médicale traduite et publiée en Français !',
+                        'تم توليد وترجمة ونشر دراسة طبية جديدة بالفرنسية!',
+                        'New French medical study generated & published!'
+                    ));
+                }
+            } catch (e) {
+                const msg = (e.response && e.response.data && e.response.data.message) || 'Erreur IA médicale';
+                this.$store.dispatch('showToast', { message: msg, type: 'error' });
+            } finally {
+                this.autoGenerating = false;
             }
         },
         selectSpecialty(slug) {
             this.selectedSpecialty = slug;
-            this.loadPosts();
+            this.loadPosts(false);
         },
         async fetchAndTranslate() {
             this.fetchingAi = true;
@@ -430,12 +494,14 @@ export default {
                 const { data } = await axios.post('/api/medical/ai/fetch-translate', this.studio);
                 if (this.studio.publish_now && data.published && data.published.length > 0) {
                     this.drafts = [];
+                    this.selectedSpecialty = 'all';
+                    this.searchQ = '';
                     this.$store.dispatch('showToast', this.tr(
                         `${data.published.length} publication(s) médicale(s) publiée(s) en français !`,
                         `تم جلب وترجمة ونشر ${data.published.length} منشور طبي بالفرنسية وحفظه في قاعدة البيانات!`,
                         `Published ${data.published.length} French medical post(s)!`
                     ));
-                    await this.loadPosts();
+                    await this.loadPosts(false);
                 } else {
                     this.drafts = data.drafts || [];
                 }
@@ -457,12 +523,14 @@ export default {
                     group_id: this.studio.group_id,
                 });
                 this.drafts = [];
+                this.selectedSpecialty = 'all';
+                this.searchQ = '';
                 this.$store.dispatch('showToast', this.tr(
                     'Publications enregistrées et publiées en français !',
                     `تم حفظ ونشر ${data.published_count} منشور طبي بالفرنسية بنجاح!`,
                     'Medical publications saved & published!'
                 ));
-                await this.loadPosts();
+                await this.loadPosts(false);
             } catch (e) {
                 const msg = (e.response && e.response.data && e.response.data.message) || 'Erreur de publication';
                 this.$store.dispatch('showToast', { message: msg, type: 'error' });

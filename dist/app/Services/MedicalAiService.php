@@ -135,13 +135,83 @@ class MedicalAiService
         return false;
     }
 
+    public static function normalizeSearchText(string $s): string
+    {
+        $lower = mb_strtolower(trim($s), 'UTF-8');
+        $map = [
+            'é' => 'e', 'è' => 'e', 'ê' => 'e', 'ë' => 'e',
+            'à' => 'a', 'â' => 'a', 'ä' => 'a',
+            'î' => 'i', 'ï' => 'i',
+            'ô' => 'o', 'ö' => 'o', 'œ' => 'oe',
+            'ù' => 'u', 'û' => 'u', 'ü' => 'u',
+            'ç' => 'c',
+            'أ' => 'ا', 'إ' => 'ا', 'آ' => 'ا', 'ة' => 'ه', 'ى' => 'ي',
+        ];
+        $clean = strtr($lower, $map);
+        $clean = preg_replace('/[\x{0640}\x{064B}-\x{065F}\x{0670}]/u', '', $clean);
+        return trim($clean);
+    }
+
+    /**
+     * Infer best medical specialty + English PubMed MeSH + French search synonyms from any AR/FR/EN medical topic.
+     */
+    public static function analyzeMedicalTopic(string $rawQuery, string $fallbackSpecialty = 'medecine_generale'): array
+    {
+        $norm = self::normalizeSearchText($rawQuery);
+        $lexicon = [
+            ['keys' => ['diabete', 'diabetes', 'glycemie', 'insuline', 'سكر', 'انسولين', 'غدد', 'thyroide', 'thyroid', 'درقيه', 'obesite', 'سمنه'], 'spec' => 'endocrinologie', 'mesh' => 'diabetes mellitus glycemic management clinical trial', 'fr' => ['diabète', 'diabete', 'glycémie', 'insuline', 'endocrinologie']],
+            ['keys' => ['hypertension', 'hta', 'tension arterielle', 'ضغط الدم', 'ارتفاع الضغط'], 'spec' => 'cardiologie', 'mesh' => 'hypertension blood pressure cardiovascular management', 'fr' => ['hypertension', 'artérielle', 'tension', 'cardiologie']],
+            ['keys' => ['infarctus', 'cardiaque', 'coeur', 'coronarien', 'arythmie', 'fibrillation', 'قلب', 'شرايين', 'ذبحه'], 'spec' => 'cardiologie', 'mesh' => 'heart failure myocardial infarction cardiology clinical study', 'fr' => ['cardiaque', 'infarctus', 'cardiovasculaire', 'cardiologie']],
+            ['keys' => ['avc', 'accident vasculaire', 'stroke', 'epilepsie', 'migraine', 'alzheimer', 'parkinson', 'sclerose', 'اعصاب', 'دماغ', 'جلطه', 'صرع', 'زهايمر', 'صداع'], 'spec' => 'neurologie', 'mesh' => 'stroke neurology neurodegenerative clinical management', 'fr' => ['neurologie', 'cérébral', 'avc', 'migraine', 'alzheimer']],
+            ['keys' => ['asthme', 'asthma', 'bpco', 'copd', 'pneumonie', 'poumon', 'bronchite', 'ربو', 'رئه', 'صدريه', 'تنفس'], 'spec' => 'pneumologie', 'mesh' => 'asthma copd pulmonary respiratory therapy', 'fr' => ['asthme', 'pulmonaire', 'respiratoire', 'pneumologie']],
+            ['keys' => ['cancer', 'tumeur', 'oncologie', 'chimiotherapie', 'immunotherapie', 'leucemie', 'lymphome', 'سرطان', 'اورام', 'لوكيميا'], 'spec' => 'oncologie', 'mesh' => 'cancer oncology immunotherapy clinical trial', 'fr' => ['cancer', 'oncologie', 'tumeur', 'immunothérapie']],
+            ['keys' => ['estomac', 'gastrite', 'ulcere', 'foie', 'hepatite', 'cirrhose', 'colon', 'crohn', 'معده', 'كبد', 'قولون', 'هضمي'], 'spec' => 'gastro_enterologie', 'mesh' => 'gastroenterology hepatology inflammatory bowel disease', 'fr' => ['hépatite', 'foie', 'digestif', 'gastro']],
+            ['keys' => ['rein', 'renal', 'dialyse', 'urologie', 'prostate', 'calcul', 'كلي', 'غسيل الكلي', 'مسالك', 'بروستات'], 'spec' => 'nephrologie_urologie', 'mesh' => 'chronic kidney disease nephrology urology clinical study', 'fr' => ['rénale', 'rein', 'néphrologie', 'urologie']],
+            ['keys' => ['grossesse', 'accouchement', 'enceinte', 'cesarienne', 'gynecologie', 'ovaires', 'حمل', 'ولاده', 'نساء', 'توليد'], 'spec' => 'gynecologie_obstetrique', 'mesh' => 'pregnancy maternal health obstetrics gynecology', 'fr' => ['grossesse', 'obstétrique', 'maternelle', 'gynécologie']],
+            ['keys' => ['pediatrie', 'enfant', 'nourrisson', 'neonatal', 'اطفال', 'رضع', 'حديثي الولاده'], 'spec' => 'pediatrie', 'mesh' => 'pediatrics child health neonatal clinical study', 'fr' => ['pédiatrie', 'enfant', 'nourrisson']],
+            ['keys' => ['arthrose', 'arthrite', 'rhumatisme', 'fracture', 'osteoporose', 'genou', 'rachis', 'عظام', 'مفاصل', 'روماتيزم', 'هشاشه'], 'spec' => 'orthopedie_rhumatologie', 'mesh' => 'osteoarthritis rheumatology orthopedic clinical trial', 'fr' => ['arthrose', 'rhumatologie', 'orthopédie', 'articulaire']],
+            ['keys' => ['psoriasis', 'eczema', 'acne', 'melanome', 'peau', 'dermatite', 'جلد', 'اكزيما', 'صدفيه'], 'spec' => 'dermatologie', 'mesh' => 'dermatology psoriasis atopic dermatitis therapy', 'fr' => ['dermatologie', 'cutané', 'psoriasis', 'eczéma']],
+            ['keys' => ['glaucome', 'cataracte', 'retine', 'ophtalmologie', 'vision', 'عيون', 'قرنيه', 'شبكيه', 'ماء ابيض'], 'spec' => 'ophtalmologie', 'mesh' => 'ophthalmology glaucoma retina cataract', 'fr' => ['ophtalmologie', 'rétine', 'glaucome']],
+            ['keys' => ['otite', 'sinusite', 'vertige', 'acouphene', 'orl', 'اذن', 'انف', 'حنجره', 'جيوب'], 'spec' => 'orl', 'mesh' => 'otolaryngology sinusitis hearing loss', 'fr' => ['orl', 'sinusite', 'otite', 'audition']],
+            ['keys' => ['depression', 'anxiete', 'bipolarite', 'schizophrenie', 'autisme', 'sommeil', 'اكتئاب', 'قلق', 'نفسي', 'توحد'], 'spec' => 'psychiatrie', 'mesh' => 'depression anxiety psychiatry mental health therapy', 'fr' => ['dépression', 'anxiété', 'psychiatrie', 'mentale']],
+            ['keys' => ['infection', 'sepsis', 'antibiotique', 'virus', 'tuberculose', 'vih', 'عدوي', 'مضاد حيوي', 'بكتيريا', 'فيروس'], 'spec' => 'maladies_infectieuses', 'mesh' => 'infectious diseases antimicrobial resistance clinical study', 'fr' => ['infection', 'infectieuses', 'antibiotique']],
+            ['keys' => ['urgence', 'reanimation', 'choc septique', 'intubation', 'استعجالات', 'انعاش', 'طوارئ'], 'spec' => 'urgences_reanimation', 'mesh' => 'critical care emergency medicine resuscitation', 'fr' => ['urgence', 'réanimation', 'soins intensifs']],
+            ['keys' => ['irm', 'scanner', 'echographie', 'radiologie', 'اشعه', 'رنين', 'سكانير'], 'spec' => 'radiologie', 'mesh' => 'diagnostic imaging mri ct radiology', 'fr' => ['imagerie', 'irm', 'radiologie']],
+            ['keys' => ['chirurgie', 'laparoscopie', 'appendicite', 'hernie', 'جراحه', 'منظار', 'فتق'], 'spec' => 'chirurgie_generale', 'mesh' => 'minimally invasive surgery clinical outcomes', 'fr' => ['chirurgie', 'chirurgicale', 'laparoscopie']],
+            ['keys' => ['vitamine', 'nutrition', 'vaccin', 'prevention', 'anemie', 'fer', 'فيتامين', 'تغذيه', 'وقايه', 'فقر الدم', 'مناعه'], 'spec' => 'sante_publique', 'mesh' => 'preventive medicine nutrition micronutrient public health', 'fr' => ['nutrition', 'vitamine', 'prévention', 'anémie']],
+        ];
+
+        foreach ($lexicon as $entry) {
+            foreach ($entry['keys'] as $kw) {
+                if ($norm !== '' && mb_strpos($norm, $kw) !== false) {
+                    return [
+                        'matched' => true,
+                        'specialty' => $entry['spec'],
+                        'mesh' => $entry['mesh'],
+                        'fr_terms' => $entry['fr'],
+                    ];
+                }
+            }
+        }
+
+        $specSlug = in_array($fallbackSpecialty, self::validSpecialtySlugs(), true) ? $fallbackSpecialty : 'medecine_generale';
+        return [
+            'matched' => false,
+            'specialty' => $specSlug,
+            'mesh' => '',
+            'fr_terms' => $norm !== '' ? [$norm] : [],
+        ];
+    }
+
     /**
      * Fetch 1..N real medical articles from PubMed, EuropePMC, WHO, or a verified medical URL.
      */
     public static function fetchFromTrustedSource(string $sourceId, string $specialtySlug, string $customQuery = '', int $count = 1, string $customUrl = ''): array
     {
         $count = max(1, min(5, $count));
-        $specMeta = self::specialtyMeta($specialtySlug);
+        $topicInfo = self::analyzeMedicalTopic($customQuery, $specialtySlug);
+        $effectiveSpecSlug = ($customQuery !== '' && $topicInfo['matched']) ? $topicInfo['specialty'] : $specialtySlug;
+        $specMeta = self::specialtyMeta($effectiveSpecSlug);
 
         if ($sourceId === 'custom_url' && trim($customUrl) !== '') {
             if (!self::isTrustedMedicalUrl($customUrl)) {
@@ -154,23 +224,25 @@ class MedicalAiService
             if (!$doc['ok']) {
                 return $doc;
             }
-            return ['ok' => true, 'articles' => [$doc['article']]];
+            return ['ok' => true, 'articles' => [$doc['article']], 'inferred_specialty' => $effectiveSpecSlug];
         }
 
-        // Convert non-Latin medical query (e.g., Arabic) into English biomedical search terms if needed
-        $searchTerms = trim($customQuery);
-        if ($searchTerms !== '' && preg_match('/[\x{0600}-\x{06FF}]/u', $searchTerms)) {
-            $translatedQ = self::translateQueryToEnglishMesh($searchTerms, $specMeta['mesh']);
-            $searchTerms = $translatedQ ?: $specMeta['mesh'];
-        } elseif ($searchTerms === '') {
+        $rawTrim = trim($customQuery);
+        if ($rawTrim === '') {
             $searchTerms = $specMeta['mesh'];
+        } elseif ($topicInfo['matched'] && !empty($topicInfo['mesh'])) {
+            $translatedQ = self::translateQueryToEnglishMesh($rawTrim, $topicInfo['mesh']);
+            $searchTerms = $translatedQ ?: $topicInfo['mesh'];
         } else {
-            $searchTerms = $searchTerms . ' AND (' . $specMeta['label_en'] . ')';
+            $asciiCandidate = self::normalizeSearchText($rawTrim);
+            $translatedQ = self::translateQueryToEnglishMesh($rawTrim, $asciiCandidate ?: $specMeta['mesh']);
+            $searchTerms = $translatedQ ?: ($asciiCandidate ?: $specMeta['mesh']);
         }
 
         if ($sourceId === 'europepmc') {
             $res = self::fetchEuropePmc($searchTerms, $count);
             if ($res['ok'] && !empty($res['articles'])) {
+                $res['inferred_specialty'] = $effectiveSpecSlug;
                 return $res;
             }
         }
@@ -178,19 +250,37 @@ class MedicalAiService
         if ($sourceId === 'who') {
             $res = self::fetchWhoNews($count);
             if ($res['ok'] && !empty($res['articles'])) {
+                $res['inferred_specialty'] = $effectiveSpecSlug;
                 return $res;
             }
         }
 
-        // Default & fallback: PubMed / NCBI E-Utilities
+        // Default & primary: PubMed / NCBI E-Utilities
         $pubRes = self::fetchPubMed($searchTerms, $count);
         if ($pubRes['ok'] && !empty($pubRes['articles'])) {
+            $pubRes['inferred_specialty'] = $effectiveSpecSlug;
             return $pubRes;
         }
 
-        // Secondary fallback to EuropePMC if PubMed timed out
+        // Retry PubMed with lexicon MeSH if AI-translated query was too narrow
+        if (!empty($topicInfo['mesh']) && $topicInfo['mesh'] !== $searchTerms) {
+            $pubRetry = self::fetchPubMed($topicInfo['mesh'], $count);
+            if ($pubRetry['ok'] && !empty($pubRetry['articles'])) {
+                $pubRetry['inferred_specialty'] = $effectiveSpecSlug;
+                return $pubRetry;
+            }
+        }
+
+        // Secondary fallback to EuropePMC using actual search terms first, then specialty MeSH
+        $epmcSearch = self::fetchEuropePmc($searchTerms, $count);
+        if ($epmcSearch['ok'] && !empty($epmcSearch['articles'])) {
+            $epmcSearch['inferred_specialty'] = $effectiveSpecSlug;
+            return $epmcSearch;
+        }
+
         $epmcFallback = self::fetchEuropePmc($specMeta['mesh'], $count);
         if ($epmcFallback['ok'] && !empty($epmcFallback['articles'])) {
+            $epmcFallback['inferred_specialty'] = $effectiveSpecSlug;
             return $epmcFallback;
         }
 
@@ -544,7 +634,15 @@ class MedicalAiService
         $resp = OpenRouterAiService::chatCompletion([
             ['role' => 'system', 'content' => $system],
             ['role' => 'user', 'content' => $userPrompt],
-        ], $preferredModel, 0.35, 1900, 40);
+        ], $preferredModel, 0.35, 1900, 42);
+
+        if (!$resp['ok'] && OpenRouterAiService::isConfigured() && $preferredModel !== 'openrouter/free') {
+            // If the configured model is momentarily rate-limited on OpenRouter, retry automatically with openrouter/free router
+            $resp = OpenRouterAiService::chatCompletion([
+                ['role' => 'system', 'content' => $system],
+                ['role' => 'user', 'content' => $userPrompt],
+            ], 'openrouter/free', 0.35, 1900, 38);
+        }
 
         if (!$resp['ok']) {
             return $resp;

@@ -82,6 +82,9 @@ class FriendshipApiController extends Controller
     public function sendRequest(Request $request)
     {
         $viewer = $request->user();
+        if (!$request->exists('user_id') && $request->exists('receiver_id')) {
+            $request->merge(['user_id' => $request->input('receiver_id')]);
+        }
         $data = $request->validate([
             'user_id' => 'required|integer|exists:users,id',
         ]);

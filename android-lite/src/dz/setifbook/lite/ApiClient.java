@@ -236,12 +236,15 @@ public class ApiClient {
                         String fullUrl = path.startsWith("http") ? path : (base + path);
                         URL url = new URL(fullUrl);
                         conn = (HttpURLConnection) url.openConnection();
+                        boolean isAiCall = path.contains("/ai/") || path.contains("auto_generate=1") || path.contains("generate");
                         conn.setRequestMethod(method);
-                        conn.setConnectTimeout(10000);
-                        conn.setReadTimeout(18000);
+                        conn.setUseCaches(false);
+                        conn.setConnectTimeout(15000);
+                        conn.setReadTimeout(isAiCall ? 75000 : 25000);
                         conn.setRequestProperty("Accept", "application/json");
+                        conn.setRequestProperty("Cache-Control", "no-cache");
                         conn.setRequestProperty("X-Locale", locale);
-                        conn.setRequestProperty("User-Agent", "SETIFBOOK-Native-Android/2.1");
+                        conn.setRequestProperty("User-Agent", "SETIFBOOK-Native-Android/2.3");
                         if (token != null && token.length() > 0) {
                             String bearer = "Bearer " + token;
                             conn.setRequestProperty("Authorization", bearer);
