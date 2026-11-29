@@ -116,20 +116,22 @@ class ProfileApiController extends Controller
 
     public function show(Request $request, $userId)
     {
-        $viewer = $request->user();
+        $viewer = $request->user('api') ?: $request->user();
         $target = User::findOrFail($userId);
 
-        $blockedMe = UserBlock::where('blocker_id', $target->id)
-            ->where('blocked_id', $viewer->id)
-            ->exists();
-        if ($blockedMe && !$viewer->isPlatformModerator()) {
-            return response()->json(['message' => 'This profile is unavailable.'], 403);
+        if ($viewer) {
+            $blockedMe = UserBlock::where('blocker_id', $target->id)
+                ->where('blocked_id', $viewer->id)
+                ->exists();
+            if ($blockedMe && !$viewer->isPlatformModerator()) {
+                return response()->json(['message' => 'This profile is unavailable.'], 403);
+            }
         }
 
         $friendship = SocialSerializer::friendshipState($viewer, (int) $target->id);
-        $canSeeFriendsPosts = ((int) $viewer->id === (int) $target->id) || ($friendship['status'] === 'friends') || $viewer->isPlatformModerator();
+        $canSeeFriendsPosts = $viewer && (((int) $viewer->id === (int) $target->id) || ($friendship['status'] === 'friends') || $viewer->isPlatformModerator());
 
-        $postsQuery = Post::with(['user', 'page', 'group', 'sharedPost.user', 'sharedPost.page', 'sharedPost.group'])
+        $postsQuery = Post::with(['user.userRoles.role', 'page', 'group', 'sharedPost.user.userRoles.role', 'sharedPost.page', 'sharedPost.group'])
             ->withCount(['likes', 'comments', 'shares'])
             ->where('user_id', $target->id)
             ->whereNull('page_id')
@@ -147,10 +149,10 @@ class ProfileApiController extends Controller
             ->get();
 
         $postIds = $posts->pluck('id')->all();
-        $likedPostIds = empty($postIds) ? [] : PostLike::where('user_id', $viewer->id)
+        $likedPostIds = (!$viewer || empty($postIds)) ? [] : PostLike::where('user_id', $viewer->id)
             ->whereIn('post_id', $postIds)
             ->pluck('post_id')->map('intval')->all();
-        $savedPostIds = empty($postIds) ? [] : SavedPost::where('user_id', $viewer->id)
+        $savedPostIds = (!$viewer || empty($postIds)) ? [] : SavedPost::where('user_id', $viewer->id)
             ->whereIn('post_id', $postIds)
             ->pluck('post_id')->map('intval')->all();
 
@@ -191,6 +193,8 @@ class ProfileApiController extends Controller
             'bio' => 'nullable|string|max:500',
             'location' => 'nullable|string|max:120',
             'website' => 'nullable|string|max:190',
+            'profession' => 'nullable|string|in:' . implode(',', \App\Services\MedicalAiService::validProfessionSlugs()),
+            'medical_specialty' => 'nullable|string|max:80',
             'locale' => 'nullable|in:fr,ar,en',
             'dark_mode' => 'nullable|boolean',
             'default_post_visibility' => 'nullable|in:public,friends',
@@ -199,12 +203,15 @@ class ProfileApiController extends Controller
             'email_notifications' => 'nullable|boolean',
         ]);
 
-        foreach (['name', 'bio', 'location', 'website', 'locale', 'default_post_visibility', 'allow_messages'] as $field) {
+        foreach (['name', 'bio', 'location', 'website', 'profession', 'medical_specialty', 'locale', 'default_post_visibility', 'allow_messages'] as $field) {
             if ($request->exists($field) && isset($validated[$field])) {
                 $user->{$field} = $validated[$field];
-            } elseif ($request->exists($field) && in_array($field, ['bio', 'location', 'website'], true)) {
+            } elseif ($request->exists($field) && in_array($field, ['bio', 'location', 'website', 'medical_specialty'], true)) {
                 $user->{$field} = null;
             }
+        }
+        if (($user->profession ?: 'other') === 'doctor' && empty($user->medical_specialty)) {
+            $user->medical_specialty = 'medecine_generale';
         }
 
         foreach (['dark_mode', 'allow_friend_requests', 'email_notifications'] as $boolField) {

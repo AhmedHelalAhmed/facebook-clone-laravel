@@ -26,6 +26,14 @@ public class PostCommentsActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        if (!ApiClient.isLoggedIn(this)) {
+            Ui.toast(this, Lang.t(this,
+                "🔒 التعليقات مخصصة للأعضاء المسجلين فقط.",
+                "🔒 Commentaires réservés aux membres connectés.",
+                "🔒 Comments are for signed-in members only."));
+            finish();
+            return;
+        }
         postId = getIntent().getIntExtra("post_id", 0);
         try {
             String raw = getIntent().getStringExtra("post_json");
@@ -42,31 +50,19 @@ public class PostCommentsActivity extends Activity {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(Ui.bgPage(this));
-        root.addView(Ui.algeriaRibbon(this));
 
-        LinearLayout top = new LinearLayout(this);
-        top.setOrientation(LinearLayout.HORIZONTAL);
-        top.setGravity(Gravity.CENTER_VERTICAL);
-        top.setBackgroundColor(Ui.EMERALD);
-        int p = Ui.dp(this, 10);
-        top.setPadding(p, p, p, p);
-
-        Button back = Ui.goldButton(this, Lang.t(this, "→ رجوع", "← Retour", "← Back"));
-        back.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                finish();
-            }
-        });
-        top.addView(back);
-
-        TextView title = new TextView(this);
-        title.setText("  💬 المنشور والتعليقات");
-        title.setTextColor(0xFFFFFFFF);
-        title.setTextSize(16f);
-        title.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
-        top.addView(title);
-        root.addView(top);
+        root.addView(Ui.cleanTopBar(
+            this,
+            "💬 " + Lang.t(this, "المنشور والتعليقات", "Publication & Commentaires", "Post & Comments"),
+            new Runnable() {
+                @Override
+                public void run() {
+                    finish();
+                }
+            },
+            null,
+            (TextView[]) null
+        ));
 
         ScrollView sv = new ScrollView(this);
         sv.setFillViewport(true);

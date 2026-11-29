@@ -86,13 +86,25 @@ class MobileAuthApiController extends Controller
             'name' => 'required|string|max:120',
             'email' => 'required|string|email|max:190|unique:users,email',
             'password' => 'required|string|min:8|max:120',
+            'profession' => 'nullable|string|in:' . implode(',', \App\Services\MedicalAiService::validProfessionSlugs()),
+            'medical_specialty' => 'nullable|string|max:80',
+            'locale' => 'nullable|in:ar,fr,en',
         ]);
+
+        $profession = $validated['profession'] ?? 'other';
+        $medSpec = ($profession === 'doctor')
+            ? ((!empty($validated['medical_specialty']) && in_array($validated['medical_specialty'], \App\Services\MedicalAiService::validSpecialtySlugs(), true))
+                ? $validated['medical_specialty']
+                : 'medecine_generale')
+            : null;
 
         $user = User::create([
             'name' => trim($validated['name']),
             'email' => mb_strtolower(trim($validated['email'])),
             'password' => Hash::make($validated['password']),
-            'locale' => 'ar',
+            'profession' => $profession,
+            'medical_specialty' => $medSpec,
+            'locale' => $validated['locale'] ?? 'ar',
             'account_status' => 'active',
         ]);
 

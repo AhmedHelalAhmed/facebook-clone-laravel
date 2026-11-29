@@ -48,6 +48,15 @@
                 </router-link>
 
                 <router-link
+                    to="/medical"
+                    title="Portail Médical / الفضاء الطبي"
+                    class="px-3 h-10 rounded-xl flex items-center gap-1.5 font-extrabold text-xs lg:text-sm border transition"
+                    :class="$route.path.startsWith('/medical') ? 'bg-emerald-700 text-white border-emerald-800 shadow-sm' : 'text-emerald-800 dark:text-emerald-300 bg-emerald-50 dark:bg-slate-800 border-emerald-200 dark:border-slate-700 hover:border-emerald-500'">
+                    <span>🩺</span>
+                    <span class="hidden xl:inline">{{ locale === 'ar' ? 'الفضاء الطبي' : 'Médical' }}</span>
+                </router-link>
+
+                <router-link
                     to="/pages"
                     :title="$t('nav_pages')"
                     class="px-3 h-10 rounded-xl flex items-center gap-1.5 font-bold text-xs lg:text-sm border transition"
@@ -66,6 +75,7 @@
                 </router-link>
 
                 <router-link
+                    v-if="authUser"
                     to="/friends"
                     :title="$t('nav_friends')"
                     class="relative px-3 h-10 rounded-xl flex items-center gap-1.5 font-bold text-xs lg:text-sm border transition"
@@ -78,6 +88,7 @@
                 </router-link>
 
                 <router-link
+                    v-if="authUser"
                     to="/messages"
                     :title="$t('nav_messages')"
                     class="relative px-3 h-10 rounded-xl flex items-center gap-1.5 font-bold text-xs lg:text-sm border transition"
@@ -90,6 +101,7 @@
                 </router-link>
 
                 <router-link
+                    v-if="authUser"
                     to="/notifications"
                     :title="$t('nav_notifications')"
                     class="relative px-3 h-10 rounded-xl flex items-center gap-1.5 font-bold text-xs lg:text-sm border transition"
@@ -189,14 +201,27 @@
                     </span>
                 </router-link>
 
-                <!-- Logout -->
+                <!-- Logout (Authenticated) OR Login/Register (Guest) -->
                 <button
+                    v-if="authUser"
                     @click="logout"
                     :title="$t('nav_logout')"
                     class="px-2.5 py-1.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-red-600 hover:text-white hover:border-red-600 text-xs font-extrabold transition">
                     <span class="hidden sm:inline">{{ $t('nav_logout') }}</span>
                     <span class="sm:hidden">🚪</span>
                 </button>
+                <template v-else>
+                    <a
+                        href="/login"
+                        class="px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-extrabold transition">
+                        🔑 {{ locale === 'ar' ? 'دخول' : (locale === 'en' ? 'Login' : 'Connexion') }}
+                    </a>
+                    <a
+                        href="/register"
+                        class="hidden sm:inline-flex px-2.5 py-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-extrabold transition">
+                        {{ locale === 'ar' ? 'تسجيل' : (locale === 'en' ? 'Sign up' : "S'inscrire") }}
+                    </a>
+                </template>
             </div>
         </header>
     </div>

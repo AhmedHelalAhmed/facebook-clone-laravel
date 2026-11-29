@@ -199,17 +199,29 @@ class AdminAiApiController extends Controller
             'count' => 'required|integer|min:1|max:10',
             'language' => 'required|in:ar,dz,darija_setif,fr,en',
             'tone' => 'nullable|string|max:200',
+            'length' => 'nullable|in:short,medium,detailed',
+            'include_hashtags' => 'nullable|boolean',
             'model' => 'nullable|string|max:160',
             'publish_immediately' => 'nullable|boolean',
             'publish_now' => 'nullable|boolean',
+            'target_type' => 'nullable|in:personal,page,group',
+            'visibility' => 'nullable|in:public,friends',
             'page_id' => 'nullable|integer|exists:pages,id',
             'group_id' => 'nullable|integer|exists:groups,id',
         ]);
 
         $lang = $validated['language'] === 'dz' ? 'darija_setif' : $validated['language'];
+        $topicWithHints = $validated['topic'];
+        if (!empty($validated['length'])) {
+            $lenMap = ['short' => 'قصير ومختصر', 'medium' => 'متوسط الطول', 'detailed' => 'مفصل وغني بالمعلومات'];
+            $topicWithHints .= "\n(الطول المطلوب: " . ($lenMap[$validated['length']] ?? 'متوسط') . ")";
+        }
+        if (isset($validated['include_hashtags']) && !$validated['include_hashtags']) {
+            $topicWithHints .= "\n(بدون وسوم هاشتاغ #)";
+        }
 
         $gen = OpenRouterAiService::generatePosts(
-            $validated['topic'],
+            $topicWithHints,
             (int) $validated['count'],
             $lang,
             $validated['tone'] ?? 'engaging',
@@ -228,21 +240,28 @@ class AdminAiApiController extends Controller
             }
         }
 
+        $targetType = $validated['target_type'] ?? (!empty($validated['page_id']) ? 'page' : (!empty($validated['group_id']) ? 'group' : 'personal'));
+        $resolvedPageId = ($targetType === 'page' && !empty($validated['page_id'])) ? (int) $validated['page_id'] : null;
+        $resolvedGroupId = ($targetType === 'group' && !empty($validated['group_id'])) ? (int) $validated['group_id'] : null;
+        $visibility = $validated['visibility'] ?? 'public';
+
         $publishNow = !empty($validated['publish_immediately']) || !empty($validated['publish_now']);
         $publishedPosts = [];
         if ($publishNow) {
             $publishedPosts = $this->persistGeneratedPosts(
                 $actor,
                 $draftBodies,
-                isset($validated['page_id']) ? (int) $validated['page_id'] : null,
-                isset($validated['group_id']) ? (int) $validated['group_id'] : null
+                $resolvedPageId,
+                $resolvedGroupId,
+                $visibility
             );
 
             AuditService::log($actor->id, 'admin.ai_posts_published', 'post', null, 'platform', null, [
                 'count' => count($publishedPosts),
                 'model' => $gen['model'],
-                'page_id' => $validated['page_id'] ?? null,
-                'group_id' => $validated['group_id'] ?? null,
+                'target_type' => $targetType,
+                'page_id' => $resolvedPageId,
+                'group_id' => $resolvedGroupId,
             ], mb_substr($validated['topic'], 0, 140), $request);
         }
 
@@ -263,6 +282,8 @@ class AdminAiApiController extends Controller
             'bodies.*' => 'nullable|string|max:5000',
             'posts' => 'nullable|array|max:15',
             'posts.*.body' => 'nullable|string|max:5000',
+            'target_type' => 'nullable|in:personal,page,group',
+            'visibility' => 'nullable|in:public,friends',
             'page_id' => 'nullable|integer|exists:pages,id',
             'group_id' => 'nullable|integer|exists:groups,id',
         ]);
@@ -272,11 +293,16 @@ class AdminAiApiController extends Controller
             return response()->json(['message' => 'لا توجد مسودات لنشرها.'], 422);
         }
 
+        $targetType = $validated['target_type'] ?? (!empty($validated['page_id']) ? 'page' : (!empty($validated['group_id']) ? 'group' : 'personal'));
+        $resolvedPageId = ($targetType === 'page' && !empty($validated['page_id'])) ? (int) $validated['page_id'] : null;
+        $resolvedGroupId = ($targetType === 'group' && !empty($validated['group_id'])) ? (int) $validated['group_id'] : null;
+
         $published = $this->persistGeneratedPosts(
             $actor,
             $items,
-            isset($validated['page_id']) ? (int) $validated['page_id'] : null,
-            isset($validated['group_id']) ? (int) $validated['group_id'] : null
+            $resolvedPageId,
+            $resolvedGroupId,
+            $validated['visibility'] ?? 'public'
         );
 
         AuditService::log($actor->id, 'admin.ai_drafts_published', 'post', null, 'platform', null, [
@@ -364,8 +390,9 @@ class AdminAiApiController extends Controller
         ], 201);
     }
 
-    private function persistGeneratedPosts($actor, array $items, ?int $pageId, ?int $groupId): array
+    private function persistGeneratedPosts($actor, array $items, ?int $pageId, ?int $groupId, string $visibility = 'public'): array
     {
+        $vis = in_array($visibility, ['public', 'friends'], true) ? $visibility : 'public';
         $created = [];
         foreach ($items as $item) {
             $body = is_array($item) ? trim((string) ($item['body'] ?? '')) : trim((string) $item);
@@ -377,7 +404,7 @@ class AdminAiApiController extends Controller
                 'page_id' => $pageId ?: null,
                 'group_id' => $pageId ? null : ($groupId ?: null),
                 'body' => $body,
-                'visibility' => 'public',
+                'visibility' => ($pageId || $groupId) ? 'public' : $vis,
                 'moderation_status' => 'approved',
             ]);
 

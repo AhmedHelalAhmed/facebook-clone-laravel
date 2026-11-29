@@ -16,8 +16,11 @@ use App\UserBlock;
 
 class SocialSerializer
 {
-    public static function friendshipState(User $viewer, int $targetUserId): array
+    public static function friendshipState(?User $viewer, int $targetUserId): array
     {
+        if (!$viewer) {
+            return ['status' => 'guest', 'request_id' => null, 'is_blocked' => false];
+        }
         if ((int) $viewer->id === $targetUserId) {
             return ['status' => 'self', 'request_id' => null, 'is_blocked' => false];
         }
@@ -67,18 +70,18 @@ class SocialSerializer
         return ['status' => 'none', 'request_id' => null, 'is_blocked' => false];
     }
 
-    public static function post(Post $post, User $viewer, array $likedPostIds = null, array $savedPostIds = null): array
+    public static function post(Post $post, ?User $viewer = null, array $likedPostIds = null, array $savedPostIds = null): array
     {
-        $likedByMe = $likedPostIds !== null
+        $likedByMe = !$viewer ? false : ($likedPostIds !== null
             ? in_array((int) $post->id, $likedPostIds, true)
-            : $post->likes()->where('user_id', $viewer->id)->exists();
+            : $post->likes()->where('user_id', $viewer->id)->exists());
 
-        $savedByMe = $savedPostIds !== null
+        $savedByMe = !$viewer ? false : ($savedPostIds !== null
             ? in_array((int) $post->id, $savedPostIds, true)
-            : SavedPost::where('user_id', $viewer->id)->where('post_id', $post->id)->exists();
+            : SavedPost::where('user_id', $viewer->id)->where('post_id', $post->id)->exists());
 
-        $canEdit = (int) $post->user_id === (int) $viewer->id;
-        $canDelete = $canEdit || $viewer->isPlatformModerator();
+        $canEdit = $viewer ? ((int) $post->user_id === (int) $viewer->id) : false;
+        $canDelete = $viewer ? ($canEdit || $viewer->isPlatformModerator()) : false;
 
         if ($post->page_id) {
             $page = $post->relationLoaded('page') ? $post->page : Page::find($post->page_id);
@@ -187,11 +190,11 @@ class SocialSerializer
         ];
     }
 
-    public static function page(Page $page, User $viewer, ?array $followedPageIds = null): array
+    public static function page(Page $page, ?User $viewer = null, ?array $followedPageIds = null): array
     {
-        $isFollowing = $followedPageIds !== null
+        $isFollowing = !$viewer ? false : ($followedPageIds !== null
             ? in_array((int) $page->id, $followedPageIds, true)
-            : $page->followers()->where('user_id', $viewer->id)->exists();
+            : $page->followers()->where('user_id', $viewer->id)->exists());
 
         $myRole = RbacService::pageRole($viewer, $page);
 
@@ -212,7 +215,7 @@ class SocialSerializer
             'followers_count' => isset($page->followers_count) ? (int) $page->followers_count : $page->followers()->count(),
             'posts_count' => isset($page->posts_count) ? (int) $page->posts_count : $page->posts()->count(),
             'is_following' => $isFollowing,
-            'is_owner' => (int) $page->owner_id === (int) $viewer->id,
+            'is_owner' => $viewer ? ((int) $page->owner_id === (int) $viewer->id) : false,
             'my_role' => $myRole,
             'can_manage' => RbacService::canManagePage($viewer, $page, 'view'),
             'can_publish' => RbacService::canManagePage($viewer, $page, 'publish'),
@@ -220,15 +223,15 @@ class SocialSerializer
         ];
     }
 
-    public static function group(Group $group, User $viewer, ?GroupMember $membership = null): array
+    public static function group(Group $group, ?User $viewer = null, ?GroupMember $membership = null): array
     {
-        if ($membership === null) {
+        if ($viewer && $membership === null) {
             $membership = GroupMember::where('group_id', $group->id)
                 ->where('user_id', $viewer->id)
                 ->first();
         }
 
-        $isOwner = (int) $group->owner_id === (int) $viewer->id;
+        $isOwner = $viewer ? ((int) $group->owner_id === (int) $viewer->id) : false;
         $myRole = RbacService::groupRole($viewer, $group);
         $memberStatus = $isOwner ? 'approved' : ($membership ? $membership->status : null);
         $canManage = RbacService::canManageGroup($viewer, $group, 'view');

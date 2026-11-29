@@ -4,13 +4,11 @@ import android.app.Activity;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
-import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.EditText;
-import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -20,6 +18,9 @@ import org.json.JSONObject;
 public class AuthActivity extends Activity {
     private boolean registerMode = false;
     private boolean serverPanelOpen = false;
+    private String selectedProfession = "other";
+    private String selectedSpecialty = "medecine_generale";
+
     private EditText etName;
     private EditText etEmail;
     private EditText etPassword;
@@ -32,8 +33,9 @@ public class AuthActivity extends Activity {
         super.onCreate(savedInstanceState);
         handleDeepLink(getIntent());
 
-        if (ApiClient.getToken(this).length() > 0) {
-            goMain();
+        boolean forceAuth = getIntent() != null && getIntent().getBooleanExtra("force_auth", false);
+        if (ApiClient.isLoggedIn(this) || (!forceAuth && ApiClient.isGuest(this))) {
+            goMain(0);
             return;
         }
 
@@ -53,8 +55,8 @@ public class AuthActivity extends Activity {
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         handleDeepLink(intent);
-        if (ApiClient.getToken(this).length() > 0) {
-            goMain();
+        if (ApiClient.isLoggedIn(this)) {
+            goMain(0);
         } else {
             renderUi();
         }
@@ -75,8 +77,10 @@ public class AuthActivity extends Activity {
         }
     }
 
-    private void goMain() {
-        startActivity(new Intent(this, MainActivity.class));
+    private void goMain(int openTab) {
+        Intent i = new Intent(this, MainActivity.class);
+        i.putExtra("open_tab", openTab);
+        startActivity(i);
         finish();
     }
 
@@ -86,28 +90,8 @@ public class AuthActivity extends Activity {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(Ui.bgPage(this));
-        root.addView(Ui.algeriaRibbon(this));
 
-        // Top Bar with Language & Dark Mode Switcher
-        LinearLayout topBar = new LinearLayout(this);
-        topBar.setOrientation(LinearLayout.HORIZONTAL);
-        topBar.setGravity(Gravity.CENTER_VERTICAL);
-        topBar.setBackgroundColor(Ui.EMERALD);
-        int tp = Ui.dp(this, 10);
-        topBar.setPadding(tp, Ui.dp(this, 8), tp, Ui.dp(this, 8));
-
-        TextView brandTv = new TextView(this);
-        brandTv.setText("SETIFBOOK 🇩🇿");
-        brandTv.setTextColor(0xFFFFFFFF);
-        brandTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f);
-        brandTv.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
-        brandTv.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        topBar.addView(brandTv);
-
-        Button langBtn = Ui.goldButton(this, Lang.badgeLabel(this));
-        LinearLayout.LayoutParams lglp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lglp.setMarginEnd(Ui.dp(this, 6));
-        langBtn.setLayoutParams(lglp);
+        Button langBtn = Ui.topActionChip(this, Lang.badgeLabel(this), false);
         langBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -119,9 +103,8 @@ public class AuthActivity extends Activity {
                 });
             }
         });
-        topBar.addView(langBtn);
 
-        Button darkBtn = Ui.outlineButton(this, ApiClient.isDark(this) ? "☀️" : "🌙");
+        Button darkBtn = Ui.topActionChip(this, ApiClient.isDark(this) ? "☀️" : "🌙", false);
         darkBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -129,73 +112,76 @@ public class AuthActivity extends Activity {
                 renderUi();
             }
         });
-        topBar.addView(darkBtn);
-        root.addView(topBar);
+
+        root.addView(Ui.cleanTopBar(this, "SETIFBOOK 🇩🇿", null, new View[]{langBtn, darkBtn}, (TextView[]) null));
 
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
         LinearLayout content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
-        content.setGravity(Gravity.CENTER_HORIZONTAL);
-        int p = Ui.dp(this, 16);
-        content.setPadding(p, Ui.dp(this, 18), p, p);
+        int p = Ui.dp(this, 14);
+        content.setPadding(p, p, p, p);
 
-        // Hero Banner Card
-        LinearLayout hero = new LinearLayout(this);
-        hero.setOrientation(LinearLayout.VERTICAL);
-        hero.setGravity(Gravity.CENTER_HORIZONTAL);
-        hero.setBackground(Ui.roundedShape(Ui.EMERALD, Ui.EMERALD_DARK, Ui.dp(this, 1), Ui.dp(this, 20)));
-        hero.setPadding(p, Ui.dp(this, 18), p, Ui.dp(this, 18));
-        LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        hlp.bottomMargin = Ui.dp(this, 14);
-        hero.setLayoutParams(hlp);
+        // Clean Compact Welcome Card (No bloated green header!)
+        LinearLayout introCard = Ui.card(this);
+        introCard.addView(Ui.title(this, Lang.t(this,
+            "مرحباً بك في SETIFBOOK سطيف والجزائر 🇩🇿",
+            "Bienvenue sur SETIFBOOK Algérie 🇩🇿",
+            "Welcome to SETIFBOOK Algeria 🇩🇿"), 16f));
+        introCard.addView(Ui.sub(this, Lang.t(this,
+            "التواصل الاجتماعي، الفضاء الطبي الموثق، والمجتمعات — تصفح كزائر أو سجل حسابك",
+            "Réseau social, Portail Médical IA en français & Communautés",
+            "Social platform, French AI Medical Portal & Communities"), 12.5f));
 
-        ImageView logo = new ImageView(this);
-        logo.setImageResource(R.mipmap.ic_launcher);
-        int ls = Ui.dp(this, 64);
-        LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(ls, ls);
-        llp.bottomMargin = Ui.dp(this, 8);
-        logo.setLayoutParams(llp);
-        hero.addView(logo);
+        // Prominent Guest Browsing Row (Without Registration!)
+        LinearLayout guestRow = new LinearLayout(this);
+        guestRow.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams grLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        grLp.topMargin = Ui.dp(this, 10);
+        guestRow.setLayoutParams(grLp);
 
-        TextView appTitle = new TextView(this);
-        appTitle.setText("SETIFBOOK Lite 🇩🇿");
-        appTitle.setTextColor(0xFFFFFFFF);
-        appTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22);
-        appTitle.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
-        hero.addView(appTitle);
+        Button btnGuestHome = Ui.outlineButton(this, Lang.t(this, "👁️ تصفح كزائر", "👁️ Visiteur", "👁️ Guest Browse"));
+        LinearLayout.LayoutParams ghLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        ghLp.setMarginEnd(Ui.dp(this, 6));
+        btnGuestHome.setLayoutParams(ghLp);
+        btnGuestHome.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                ApiClient.enterGuestMode(AuthActivity.this);
+                goMain(0);
+            }
+        });
 
-        TextView appSub = new TextView(this);
-        appSub.setText(Lang.t(this,
-            "التطبيق الرسمي الأصلي لمنصة سطيف 19 والجزائر\nشبكة اجتماعية + مسنجر فوري",
-            "Application Android Native officielle — Sétif 19 & Algérie\nRéseau social + Messenger instantané",
-            "Official Native Android App — Sétif 19 & Algeria\nSocial Network + Instant Messenger"));
-        appSub.setTextColor(0xFFD1FAE5);
-        appSub.setGravity(Gravity.CENTER);
-        appSub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
-        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        slp.topMargin = Ui.dp(this, 4);
-        appSub.setLayoutParams(slp);
-        hero.addView(appSub);
+        Button btnGuestMed = Ui.goldButton(this, Lang.t(this, "🩺 الفضاء الطبي", "🩺 Portail Médical", "🩺 Medical Portal"));
+        btnGuestMed.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        btnGuestMed.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                ApiClient.enterGuestMode(AuthActivity.this);
+                goMain(3);
+            }
+        });
 
-        content.addView(hero);
+        guestRow.addView(btnGuestHome);
+        guestRow.addView(btnGuestMed);
+        introCard.addView(guestRow);
+        content.addView(introCard);
 
-        // Auth Form Card
+        // Login / Register Switch + Form Card
         LinearLayout formCard = Ui.card(this);
 
-        LinearLayout tabRow = new LinearLayout(this);
-        tabRow.setOrientation(LinearLayout.HORIZONTAL);
-        LinearLayout.LayoutParams trLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        trLp.bottomMargin = Ui.dp(this, 14);
-        tabRow.setLayoutParams(trLp);
+        LinearLayout modeTabs = new LinearLayout(this);
+        modeTabs.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams mtLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        mtLp.bottomMargin = Ui.dp(this, 12);
+        modeTabs.setLayoutParams(mtLp);
 
-        String loginLabel = Lang.t(this, "🔑 تسجيل الدخول", "🔑 Connexion", "🔑 Sign In");
-        String regLabel = Lang.t(this, "✨ حساب جديد", "✨ Inscription", "✨ Register");
-
-        Button tabLogin = registerMode ? Ui.outlineButton(this, loginLabel) : Ui.primaryButton(this, loginLabel);
-        LinearLayout.LayoutParams tl1 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        tl1.setMarginEnd(Ui.dp(this, 6));
-        tabLogin.setLayoutParams(tl1);
+        Button tabLogin = !registerMode
+            ? Ui.primaryButton(this, Lang.t(this, "🔑 تسجيل الدخول", "🔑 Connexion", "🔑 Sign In"))
+            : Ui.outlineButton(this, Lang.t(this, "🔑 تسجيل الدخول", "🔑 Connexion", "🔑 Sign In"));
+        LinearLayout.LayoutParams t1 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        t1.setMarginEnd(Ui.dp(this, 6));
+        tabLogin.setLayoutParams(t1);
         tabLogin.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -204,7 +190,9 @@ public class AuthActivity extends Activity {
             }
         });
 
-        Button tabReg = registerMode ? Ui.primaryButton(this, regLabel) : Ui.outlineButton(this, regLabel);
+        Button tabReg = registerMode
+            ? Ui.primaryButton(this, Lang.t(this, "✨ حساب جديد", "✨ Inscription", "✨ Register"))
+            : Ui.outlineButton(this, Lang.t(this, "✨ حساب جديد", "✨ Inscription", "✨ Register"));
         tabReg.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         tabReg.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -213,25 +201,53 @@ public class AuthActivity extends Activity {
                 renderUi();
             }
         });
+        modeTabs.addView(tabLogin);
+        modeTabs.addView(tabReg);
+        formCard.addView(modeTabs);
 
-        tabRow.addView(tabLogin);
-        tabRow.addView(tabReg);
-        formCard.addView(tabRow);
-
-        tvError = new TextView(this);
+        tvError = Ui.title(this, "", 12.5f);
+        tvError.setTextColor(Ui.CRIMSON);
         tvError.setVisibility(View.GONE);
-        tvError.setTextColor(0xFFFFFFFF);
-        tvError.setBackground(Ui.roundedShape(Ui.CRIMSON, Ui.CRIMSON, 0, Ui.dp(this, 10)));
-        tvError.setPadding(Ui.dp(this, 10), Ui.dp(this, 8), Ui.dp(this, 10), Ui.dp(this, 8));
-        LinearLayout.LayoutParams elp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        elp.bottomMargin = Ui.dp(this, 10);
-        tvError.setLayoutParams(elp);
-        formCard.addView(tvError);
+        addSpaced(formCard, tvError);
 
         if (registerMode) {
             formCard.addView(fieldLabel(Lang.t(this, "الاسم الكامل", "Nom complet", "Full Name")));
-            etName = Ui.input(this, Lang.t(this, "مثال: محمد سطيف", "Ex : Mohamed Sétif", "e.g. Mohamed Setif"), false, false);
+            etName = Ui.input(this, Lang.t(this, "مثال: د. محمد سعودي", "Ex: Dr Mohamed Saoudi", "e.g. Dr Mohamed Saoudi"), false, false);
             addSpaced(formCard, etName);
+
+            formCard.addView(fieldLabel(Lang.t(this, "🩺 المهنة (خدمة النشر الطبي الذكي تُمنح للأطباء فقط)", "🩺 Profession (IA Médicale réservée aux médecins)", "🩺 Profession (Medical AI for Doctors only)")));
+            final Button btnProf = Ui.outlineButton(this, MedicalCatalog.professionLabel(this, selectedProfession));
+            btnProf.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    MedicalCatalog.pickProfession(AuthActivity.this, new MedicalCatalog.SlugCallback() {
+                        @Override
+                        public void onPicked(String slug) {
+                            selectedProfession = slug;
+                            renderUi();
+                        }
+                    });
+                }
+            });
+            addSpaced(formCard, btnProf);
+
+            if ("doctor".equals(selectedProfession)) {
+                formCard.addView(fieldLabel(Lang.t(this, "🔬 الاختصاص الطبي", "🔬 Spécialité médicale", "🔬 Medical Specialty")));
+                Button btnSpec = Ui.outlineButton(this, MedicalCatalog.specialtyLabel(this, selectedSpecialty));
+                btnSpec.setOnClickListener(new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        MedicalCatalog.pickSpecialty(AuthActivity.this, new MedicalCatalog.SlugCallback() {
+                            @Override
+                            public void onPicked(String slug) {
+                                selectedSpecialty = slug;
+                                renderUi();
+                            }
+                        });
+                    }
+                });
+                addSpaced(formCard, btnSpec);
+            }
         }
 
         formCard.addView(fieldLabel(Lang.t(this, "البريد الإلكتروني", "Adresse e-mail", "Email Address")));
@@ -239,13 +255,12 @@ public class AuthActivity extends Activity {
         addSpaced(formCard, etEmail);
 
         formCard.addView(fieldLabel(Lang.t(this, "كلمة المرور", "Mot de passe", "Password")));
-        etPassword = Ui.input(this, registerMode ? Lang.t(this, "8 أحرف على الأقل", "8 caractères min.", "Min 8 characters") : "••••••••", true, false);
+        etPassword = Ui.input(this, "••••••••", true, false);
         addSpaced(formCard, etPassword);
 
         final String submitLabel = registerMode
             ? Lang.t(this, "🚀 إنشاء الحساب والدخول", "🚀 Créer mon compte", "🚀 Create Account")
-            : Lang.t(this, "🚀 دخول إلى SETIFBOOK", "🚀 Se connecter", "🚀 Sign In");
-
+            : Lang.t(this, "✅ تسجيل الدخول", "✅ Se connecter", "✅ Sign In");
         btnSubmit = Ui.primaryButton(this, submitLabel);
         btnSubmit.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         btnSubmit.setOnClickListener(new View.OnClickListener() {
@@ -262,7 +277,7 @@ public class AuthActivity extends Activity {
             "🟢 Auto-connected to: " + ApiClient.getServerUrl(this)), 11.5f);
         toggleServer.setTextColor(ApiClient.isDark(this) ? 0xFF34D399 : Ui.EMERALD);
         toggleServer.setGravity(Gravity.CENTER);
-        toggleServer.setPadding(0, Ui.dp(this, 12), 0, Ui.dp(this, 4));
+        toggleServer.setPadding(0, Ui.dp(this, 10), 0, Ui.dp(this, 4));
         toggleServer.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -286,7 +301,6 @@ public class AuthActivity extends Activity {
                     if (s.length() > 0) {
                         ApiClient.setServerUrl(AuthActivity.this, s);
                         serverPanelOpen = false;
-                        Ui.toast(AuthActivity.this, Lang.t(AuthActivity.this, "تم حفظ رابط السيرفر!", "Serveur enregistré !", "Server URL saved!"));
                         renderUi();
                     }
                 }
@@ -300,12 +314,12 @@ public class AuthActivity extends Activity {
         LinearLayout devCard = Ui.card(this);
         devCard.setGravity(Gravity.CENTER_HORIZONTAL);
         devCard.addView(Ui.title(this, Lang.t(this, "💻 تطوير وإشراف تقني", "💻 Développement & Supervision", "💻 Developed & Supervised By"), 13f));
-        TextView devName = Ui.sub(this, "د. محمد سعودي — Dr Saoudi Mohamed", 13f);
+        TextView devName = Ui.sub(this, "د. محمد سعودي — Dr Saoudi Mohamed", 12.5f);
         devName.setGravity(Gravity.CENTER);
         devCard.addView(devName);
         Button callBtn = Ui.outlineButton(this, "📞 +213657348908");
         LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        clp.topMargin = Ui.dp(this, 8);
+        clp.topMargin = Ui.dp(this, 6);
         callBtn.setLayoutParams(clp);
         callBtn.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -331,7 +345,7 @@ public class AuthActivity extends Activity {
 
     private void addSpaced(LinearLayout parent, View child) {
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.bottomMargin = Ui.dp(this, 12);
+        lp.bottomMargin = Ui.dp(this, 10);
         child.setLayoutParams(lp);
         parent.addView(child);
     }
@@ -372,13 +386,18 @@ public class AuthActivity extends Activity {
             JSONObject payload = new JSONObject();
             payload.put("email", email);
             payload.put("password", pass);
+            payload.put("locale", Lang.get(this));
             if (registerMode) {
                 payload.put("name", name);
                 payload.put("password_confirmation", pass);
+                payload.put("profession", selectedProfession);
+                if ("doctor".equals(selectedProfession)) {
+                    payload.put("medical_specialty", selectedSpecialty);
+                }
             }
 
             btnSubmit.setEnabled(false);
-            btnSubmit.setText(Lang.t(this, "⏳ جاري الاتصال...", "⏳ Connexion...", "⏳ Connecting..."));
+            btnSubmit.setText("⏳ " + Lang.t(this, "يرجى الانتظار...", "Veuillez patienter...", "Please wait..."));
 
             String endpoint = registerMode ? "/api/mobile/register" : "/api/mobile/login";
             ApiClient.post(this, endpoint, payload, new ApiClient.Callback() {
@@ -386,36 +405,27 @@ public class AuthActivity extends Activity {
                 public void onSuccess(int code, JSONObject data) {
                     String token = data.optString("token", "");
                     JSONObject user = data.optJSONObject("user");
-                    if (token.length() == 0) {
+                    if (token.length() > 0) {
+                        ApiClient.saveSession(AuthActivity.this, token, user);
+                        goMain(0);
+                    } else {
                         btnSubmit.setEnabled(true);
                         btnSubmit.setText(restoreLabel);
-                        showError(Lang.t(AuthActivity.this,
-                            "لم يُرجع السيرفر رمز الجلسة. تحقق من رابط السيرفر.",
-                            "Jeton de session manquant. Vérifiez l'URL du serveur.",
-                            "Missing session token. Verify server URL."));
-                        return;
+                        showError(data.optString("message", "Error"));
                     }
-                    ApiClient.saveSession(AuthActivity.this, token, user);
-                    Ui.toast(AuthActivity.this, Lang.t(AuthActivity.this,
-                        "مرحباً بك في SETIFBOOK 🇩🇿",
-                        "Bienvenue sur SETIFBOOK 🇩🇿",
-                        "Welcome to SETIFBOOK 🇩🇿"));
-                    goMain();
                 }
 
                 @Override
                 public void onError(int code, String message) {
                     btnSubmit.setEnabled(true);
                     btnSubmit.setText(restoreLabel);
-                    if (code == 0) {
-                        serverPanelOpen = true;
-                        renderUi();
-                    }
                     showError(message);
                 }
             });
         } catch (Exception e) {
-            showError("Error");
+            btnSubmit.setEnabled(true);
+            btnSubmit.setText(restoreLabel);
+            showError(e.getMessage());
         }
     }
 }

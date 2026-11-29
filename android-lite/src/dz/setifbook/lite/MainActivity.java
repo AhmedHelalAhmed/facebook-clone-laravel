@@ -28,7 +28,7 @@ public class MainActivity extends Activity {
     private static final int REQ_FEED_PHOTO = 501;
     private static final int REQ_AVATAR_PHOTO = 502;
 
-    private int activeTab = 0; // 0:Feed, 1:Messenger, 2:Communities, 3:Search/Friends, 4:Account/Notifs
+    private int activeTab = 0; // 0:Feed, 1:Messenger, 2:Communities, 3:Medical(FR), 4:Account/Notifs, 5:Search/Friends
     private boolean savedFeedMode = false;
     private boolean groupsSubMode = false;
 
@@ -50,9 +50,11 @@ public class MainActivity extends Activity {
         @Override
         public void run() {
             if (!resumed) return;
-            syncMeSilently();
-            if (activeTab == 1) {
-                loadMessengerTab(true);
+            if (ApiClient.isLoggedIn(MainActivity.this)) {
+                syncMeSilently();
+                if (activeTab == 1) {
+                    loadMessengerTab(true);
+                }
             }
             syncHandler.postDelayed(this, 12000);
         }
@@ -63,18 +65,18 @@ public class MainActivity extends Activity {
         super.onCreate(savedInstanceState);
         // Ensure https://algeriabook.onrender.com is embedded & auto-activated immediately
         ApiClient.getServerUrl(this);
-        if (ApiClient.getToken(this).length() == 0) {
-            goAuth();
-            return;
-        }
-        if (Build.VERSION.SDK_INT >= 33) {
+        if (!ApiClient.isLoggedIn(this)) {
+            ApiClient.enterGuestMode(this);
+        } else if (Build.VERSION.SDK_INT >= 33) {
             try {
                 requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 101);
             } catch (Exception ignored) {}
         }
         activeTab = getIntent().getIntExtra("open_tab", 0);
         buildMainShell();
-        syncMeSilently();
+        if (ApiClient.isLoggedIn(this)) {
+            syncMeSilently();
+        }
         selectTab(activeTab);
     }
 
@@ -102,8 +104,9 @@ public class MainActivity extends Activity {
     }
 
     private void goAuth() {
-        startActivity(new Intent(this, AuthActivity.class));
-        finish();
+        Intent in = new Intent(this, AuthActivity.class);
+        in.putExtra("force_auth", true);
+        startActivity(in);
     }
 
     private void buildMainShell() {
@@ -111,52 +114,38 @@ public class MainActivity extends Activity {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(Ui.bgPage(this));
-        root.addView(Ui.algeriaRibbon(this));
 
-        // Top App Bar
-        LinearLayout appBar = new LinearLayout(this);
-        appBar.setOrientation(LinearLayout.HORIZONTAL);
-        appBar.setGravity(Gravity.CENTER_VERTICAL);
-        appBar.setBackgroundColor(Ui.EMERALD);
-        int ap = Ui.dp(this, 8);
-        appBar.setPadding(ap, Ui.dp(this, 8), ap, Ui.dp(this, 8));
-
-        ImageView icon = new ImageView(this);
-        icon.setImageResource(R.mipmap.ic_launcher);
-        int is = Ui.dp(this, 30);
-        LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(is, is);
-        ilp.setMarginEnd(Ui.dp(this, 6));
-        icon.setLayoutParams(ilp);
-        appBar.addView(icon);
-
-        TextView brand = new TextView(this);
-        brand.setText("SETIFBOOK 🇩🇿");
-        brand.setTextColor(0xFFFFFFFF);
-        brand.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f);
-        brand.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
-        brand.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        appBar.addView(brand);
-
-        // Super Admin Button — strictly visible ONLY to the first created account!
-        btnAdminTop = Ui.goldButton(this, "👑 " + Lang.t(this, "الإدارة", "Admin", "Admin"));
-        LinearLayout.LayoutParams adLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        adLp.setMarginEnd(Ui.dp(this, 5));
-        btnAdminTop.setLayoutParams(adLp);
+        boolean loggedIn = ApiClient.isLoggedIn(this);
         JSONObject cachedUser = ApiClient.getCachedUser(this);
-        btnAdminTop.setVisibility(cachedUser.optBoolean("is_super_admin", false) ? View.VISIBLE : View.GONE);
+
+        // Compact Top Action Chips (setMinWidth(0) — zero header inflation!)
+        Button searchChip = Ui.topActionChip(this, "🔍", activeTab == 5);
+        searchChip.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                selectTab(5);
+            }
+        });
+
+        btnAdminTop = Ui.topActionChip(this, "👑", true);
+        btnAdminTop.setVisibility(loggedIn && cachedUser.optBoolean("is_super_admin", false) ? View.VISIBLE : View.GONE);
         btnAdminTop.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 startActivity(new Intent(MainActivity.this, AdminActivity.class));
             }
         });
-        appBar.addView(btnAdminTop);
 
-        // 🌐 Languages Button (AR | FR | EN)
-        Button langBtn = Ui.outlineButton(this, Lang.badgeLabel(this));
-        LinearLayout.LayoutParams lgLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lgLp.setMarginEnd(Ui.dp(this, 5));
-        langBtn.setLayoutParams(lgLp);
+        Button authChip = Ui.topActionChip(this, Lang.t(this, "🔑 دخول", "🔑 Connexion", "🔑 Login"), true);
+        authChip.setVisibility(loggedIn ? View.GONE : View.VISIBLE);
+        authChip.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                goAuth();
+            }
+        });
+
+        Button langBtn = Ui.topActionChip(this, Lang.badgeLabel(this), false);
         langBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -169,13 +158,8 @@ public class MainActivity extends Activity {
                 });
             }
         });
-        appBar.addView(langBtn);
 
-        // Dark / Light Mode Toggle
-        Button themeBtn = Ui.outlineButton(this, ApiClient.isDark(this) ? "☀️" : "🌙");
-        LinearLayout.LayoutParams thLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        thLp.setMarginEnd(Ui.dp(this, 5));
-        themeBtn.setLayoutParams(thLp);
+        Button themeBtn = Ui.topActionChip(this, ApiClient.isDark(this) ? "☀️" : "🌙", false);
         themeBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -184,21 +168,16 @@ public class MainActivity extends Activity {
                 selectTab(activeTab);
             }
         });
-        appBar.addView(themeBtn);
 
-        // Refresh Button
-        Button refBtn = Ui.outlineButton(this, "🔄");
-        refBtn.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        refBtn.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                syncMeSilently();
-                selectTab(activeTab);
-            }
-        });
-        appBar.addView(refBtn);
-
-        root.addView(appBar);
+        ImageView icon = new ImageView(this);
+        icon.setImageResource(R.mipmap.ic_launcher);
+        root.addView(Ui.cleanTopBar(
+            this,
+            "SETIFBOOK",
+            null,
+            new View[]{searchChip, btnAdminTop, authChip, langBtn, themeBtn},
+            icon
+        ));
 
         // Main Scrollable Content Area
         ScrollView sv = new ScrollView(this);
@@ -214,7 +193,7 @@ public class MainActivity extends Activity {
         navDiv.setBackgroundColor(Ui.border(this));
         root.addView(navDiv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 1)));
 
-        // Native 5-Tab Bottom Navigation Bar
+        // Native 5-Tab Bottom Navigation Bar (setMinWidth(0) prevents clipping on narrow screens)
         LinearLayout bottomBar = new LinearLayout(this);
         bottomBar.setOrientation(LinearLayout.HORIZONTAL);
         bottomBar.setBackgroundColor(Ui.bgCard(this));
@@ -225,6 +204,11 @@ public class MainActivity extends Activity {
             final int tabIdx = i;
             Button b = new Button(this);
             b.setAllCaps(false);
+            b.setMinWidth(0);
+            b.setMinimumWidth(0);
+            b.setMinHeight(0);
+            b.setMinimumHeight(0);
+            b.setSingleLine(true);
             b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
             b.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
             b.setPadding(Ui.dp(this, 2), Ui.dp(this, 7), Ui.dp(this, 2), Ui.dp(this, 7));
@@ -247,17 +231,20 @@ public class MainActivity extends Activity {
     }
 
     private void refreshNavLabels() {
+        boolean loggedIn = ApiClient.isLoggedIn(this);
         String msgBase = Lang.t(this, "💬 المسنجر", "💬 Msgr", "💬 Chat");
-        String msgLabel = unreadMessages > 0 ? (msgBase + " (" + unreadMessages + ")") : msgBase;
+        String msgLabel = (loggedIn && unreadMessages > 0) ? (msgBase + " (" + unreadMessages + ")") : msgBase;
 
-        String accBase = Lang.t(this, "🔔 حسابي", "🔔 Compte", "🔔 Me");
-        String ntfLabel = unreadNotifs > 0 ? (accBase + " (" + unreadNotifs + ")") : accBase;
+        String accBase = loggedIn
+            ? Lang.t(this, "👤 حسابي", "👤 Compte", "👤 Me")
+            : Lang.t(this, "🔑 دخول", "🔑 Entrer", "🔑 Sign in");
+        String ntfLabel = (loggedIn && unreadNotifs > 0) ? (accBase + " (" + unreadNotifs + ")") : accBase;
 
         String[] labels = new String[]{
             Lang.t(this, "🏠 الرئيسية", "🏠 Accueil", "🏠 Feed"),
             msgLabel,
             Lang.t(this, "🏛️ مجتمعات", "🏛️ Groupes", "🏛️ Hub"),
-            Lang.t(this, "🔍 بحث", "🔍 Rech.", "🔍 Search"),
+            Lang.t(this, "🩺 الطب FR", "🩺 Médical", "🩺 Medical"),
             ntfLabel
         };
         for (int i = 0; i < 5; i++) {
@@ -267,7 +254,7 @@ public class MainActivity extends Activity {
                 navBtns[i].setTextColor(0xFFFFFFFF);
                 navBtns[i].setBackground(Ui.roundedShape(Ui.EMERALD, Ui.EMERALD_DARK, 0, Ui.dp(this, 12)));
             } else {
-                boolean hasAlert = (i == 1 && unreadMessages > 0) || (i == 4 && unreadNotifs > 0);
+                boolean hasAlert = loggedIn && ((i == 1 && unreadMessages > 0) || (i == 4 && unreadNotifs > 0));
                 navBtns[i].setTextColor(hasAlert ? Ui.CRIMSON : Ui.textSecondary(this));
                 navBtns[i].setBackground(Ui.roundedShape(Ui.bgInput(this), 0, 0, Ui.dp(this, 12)));
             }
@@ -275,6 +262,7 @@ public class MainActivity extends Activity {
     }
 
     private void syncMeSilently() {
+        if (!ApiClient.isLoggedIn(this)) return;
         ApiClient.get(this, "/api/me", new ApiClient.Callback() {
             @Override
             public void onSuccess(int code, JSONObject data) {
@@ -308,8 +296,9 @@ public class MainActivity extends Activity {
         if (idx == 0) loadFeedTab();
         else if (idx == 1) loadMessengerTab(false);
         else if (idx == 2) loadCommunitiesTab("");
-        else if (idx == 3) loadSearchAndFriendsTab("", "all");
-        else loadAccountAndNotificationsTab();
+        else if (idx == 3) MedicalCatalog.renderMedicalTab(this, pageBody);
+        else if (idx == 4) loadAccountAndNotificationsTab();
+        else loadSearchAndFriendsTab("", "all");
     }
 
     @Override
@@ -352,43 +341,86 @@ public class MainActivity extends Activity {
     // ==================== TAB 0: NATIVE FEED ====================
     private void loadFeedTab() {
         pageBody.removeAllViews();
+        final boolean loggedIn = ApiClient.isLoggedIn(this);
+        if (!loggedIn) {
+            savedFeedMode = false;
+            LinearLayout guestCard = Ui.card(this);
+            guestCard.addView(Ui.title(this, Lang.t(this,
+                "👁️ مرحباً بك كزائر في SETIFBOOK",
+                "👁️ Mode Visiteur — Navigation libre",
+                "👁️ Guest Mode — Free Browsing"), 14.5f));
+            guestCard.addView(Ui.sub(this, Lang.t(this,
+                "تصفح المنشورات، الصفحات، الجروبات، والبوابة الطبية بدون تسجيل. التعليقات والرسائل متاحة للأعضاء المسجلين فقط.",
+                "Parcourez librement les publications, pages, groupes et le portail médical. Commentaires et messages réservés aux membres.",
+                "Browse posts, pages, groups, and the Medical Portal freely. Comments and messages are for signed-in members only."), 12f));
 
-        LinearLayout modeBar = new LinearLayout(this);
-        modeBar.setOrientation(LinearLayout.HORIZONTAL);
-        LinearLayout.LayoutParams mblp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        mblp.bottomMargin = Ui.dp(this, 10);
-        modeBar.setLayoutParams(mblp);
+            LinearLayout gRow = new LinearLayout(this);
+            gRow.setOrientation(LinearLayout.HORIZONTAL);
+            LinearLayout.LayoutParams grlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            grlp.topMargin = Ui.dp(this, 8);
+            gRow.setLayoutParams(grlp);
 
-        String lblFeed = Lang.t(this, "🌍 آخر الأخبار", "🌍 Fil d'actualité", "🌍 News Feed");
-        String lblSaved = Lang.t(this, "🔖 المحفوظات", "🔖 Enregistrés", "🔖 Saved");
+            Button medShortcut = Ui.outlineButton(this, "🩺 " + Lang.t(this, "البوابة الطبية FR", "Portail Médical FR", "Medical Portal FR"));
+            LinearLayout.LayoutParams ms1 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            ms1.setMarginEnd(Ui.dp(this, 6));
+            medShortcut.setLayoutParams(ms1);
+            medShortcut.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    selectTab(3);
+                }
+            });
 
-        Button btnMainFeed = savedFeedMode ? Ui.outlineButton(this, lblFeed) : Ui.primaryButton(this, lblFeed);
-        LinearLayout.LayoutParams f1 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        f1.setMarginEnd(Ui.dp(this, 6));
-        btnMainFeed.setLayoutParams(f1);
-        btnMainFeed.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                savedFeedMode = false;
-                loadFeedTab();
-            }
-        });
+            Button joinBtn = Ui.primaryButton(this, "🔑 " + Lang.t(this, "دخول / تسجيل", "Connexion", "Sign In"));
+            joinBtn.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            joinBtn.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    goAuth();
+                }
+            });
+            gRow.addView(medShortcut);
+            gRow.addView(joinBtn);
+            guestCard.addView(gRow);
+            pageBody.addView(guestCard);
+        } else {
+            LinearLayout modeBar = new LinearLayout(this);
+            modeBar.setOrientation(LinearLayout.HORIZONTAL);
+            LinearLayout.LayoutParams mblp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            mblp.bottomMargin = Ui.dp(this, 10);
+            modeBar.setLayoutParams(mblp);
 
-        Button btnSaved = savedFeedMode ? Ui.primaryButton(this, lblSaved) : Ui.outlineButton(this, lblSaved);
-        btnSaved.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        btnSaved.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                savedFeedMode = true;
-                loadFeedTab();
-            }
-        });
+            String lblFeed = Lang.t(this, "🌍 آخر الأخبار", "🌍 Fil d'actualité", "🌍 News Feed");
+            String lblSaved = Lang.t(this, "🔖 المحفوظات", "🔖 Enregistrés", "🔖 Saved");
 
-        modeBar.addView(btnMainFeed);
-        modeBar.addView(btnSaved);
-        pageBody.addView(modeBar);
+            Button btnMainFeed = savedFeedMode ? Ui.outlineButton(this, lblFeed) : Ui.primaryButton(this, lblFeed);
+            LinearLayout.LayoutParams f1 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            f1.setMarginEnd(Ui.dp(this, 6));
+            btnMainFeed.setLayoutParams(f1);
+            btnMainFeed.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    savedFeedMode = false;
+                    loadFeedTab();
+                }
+            });
 
-        if (!savedFeedMode) {
+            Button btnSaved = savedFeedMode ? Ui.primaryButton(this, lblSaved) : Ui.outlineButton(this, lblSaved);
+            btnSaved.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            btnSaved.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    savedFeedMode = true;
+                    loadFeedTab();
+                }
+            });
+
+            modeBar.addView(btnMainFeed);
+            modeBar.addView(btnSaved);
+            pageBody.addView(modeBar);
+        }
+
+        if (loggedIn && !savedFeedMode) {
             LinearLayout composer = Ui.card(this);
             String uname = ApiClient.getCachedUser(this).optString("name", "");
             composer.addView(Ui.title(this, Lang.t(this, "✍️ انشر جديدك في سطيف والجزائر", "✍️ Publier une actualité", "✍️ Create a Post"), 14f));
@@ -517,6 +549,33 @@ public class MainActivity extends Activity {
 
     // ==================== TAB 1: NATIVE MESSENGER ====================
     private void loadMessengerTab(final boolean silentRefresh) {
+        if (!ApiClient.isLoggedIn(this)) {
+            pageBody.removeAllViews();
+            LinearLayout lockCard = Ui.card(this);
+            lockCard.addView(Ui.title(this, "🔒 " + Lang.t(this,
+                "المسنجر مخصص للأعضاء المسجلين فقط",
+                "Messenger réservé aux membres connectés",
+                "Messenger is for Signed-In Members Only"), 15.5f));
+            lockCard.addView(Ui.sub(this, Lang.t(this,
+                "تصفح المنشورات، الصفحات، الجروبات، والبوابة الطبية متاح للزوار بدون تسجيل، بينما الرسائل والتعليقات تتطلب تسجيل الدخول.",
+                "La navigation est libre pour les visiteurs, mais les messages et commentaires nécessitent un compte.",
+                "Browsing is open to guests, while messages and comments require signing in."), 13f));
+
+            Button signBtn = Ui.primaryButton(this, "🔑 " + Lang.t(this, "تسجيل الدخول أو إنشاء حساب", "Se connecter / Créer un compte", "Sign In / Create Account"));
+            LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            slp.topMargin = Ui.dp(this, 10);
+            signBtn.setLayoutParams(slp);
+            signBtn.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    goAuth();
+                }
+            });
+            lockCard.addView(signBtn);
+            pageBody.addView(lockCard);
+            return;
+        }
+
         if (!silentRefresh) {
             pageBody.removeAllViews();
             pageBody.addView(Ui.sub(this, Lang.t(this, "⏳ جاري تحميل المسنجر الفوري...", "⏳ Chargement de Messenger...", "⏳ Loading Messenger..."), 13.5f));
@@ -541,7 +600,7 @@ public class MainActivity extends Activity {
                 newChatBtn.setOnClickListener(new View.OnClickListener() {
                     @Override
                     public void onClick(View v) {
-                        selectTab(3);
+                        selectTab(5);
                     }
                 });
                 hRow.addView(newChatBtn);
@@ -761,20 +820,22 @@ public class MainActivity extends Activity {
         sRow.addView(findBtn);
         barCard.addView(sRow);
 
-        Button createBtn = Ui.goldButton(this, groupsSubMode
-            ? Lang.t(this, "➕ إنشاء مجموعة جديدة", "➕ Créer un groupe", "➕ Create Group")
-            : Lang.t(this, "➕ إنشاء صفحة جديدة", "➕ Créer une page", "➕ Create Page"));
-        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        clp.topMargin = Ui.dp(this, 8);
-        createBtn.setLayoutParams(clp);
-        createBtn.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                if (groupsSubMode) promptCreateGroup();
-                else promptCreatePage();
-            }
-        });
-        barCard.addView(createBtn);
+        if (ApiClient.isLoggedIn(this)) {
+            Button createBtn = Ui.goldButton(this, groupsSubMode
+                ? Lang.t(this, "➕ إنشاء مجموعة جديدة", "➕ Créer un groupe", "➕ Create Group")
+                : Lang.t(this, "➕ إنشاء صفحة جديدة", "➕ Créer une page", "➕ Create Page"));
+            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            clp.topMargin = Ui.dp(this, 8);
+            createBtn.setLayoutParams(clp);
+            createBtn.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    if (groupsSubMode) promptCreateGroup();
+                    else promptCreatePage();
+                }
+            });
+            barCard.addView(createBtn);
+        }
         pageBody.addView(barCard);
 
         final TextView waitTv = Ui.sub(this, Lang.t(this, "⏳ جاري التحميل...", "⏳ Chargement...", "⏳ Loading..."), 13.5f);
@@ -970,12 +1031,12 @@ public class MainActivity extends Activity {
         ApiClient.get(this, path, new ApiClient.Callback() {
             @Override
             public void onSuccess(int code, JSONObject data) {
-                if (activeTab != 3) return;
+                if (activeTab != 5) return;
                 renderSearchResults(resultsBox, data);
             }
             @Override
             public void onError(int code, String message) {
-                if (activeTab != 3) return;
+                if (activeTab != 5) return;
                 resultsBox.addView(Ui.errorRetryCard(MainActivity.this, message, new Runnable() {
                     @Override
                     public void run() {
@@ -985,55 +1046,58 @@ public class MainActivity extends Activity {
             }
         });
 
-        ApiClient.get(this, "/api/friends/overview", new ApiClient.Callback() {
-            @Override
-            public void onSuccess(int code, JSONObject data) {
-                if (activeTab != 3) return;
-                JSONArray incoming = data.optJSONArray("incoming_requests");
-                if (incoming != null && incoming.length() > 0) {
-                    LinearLayout reqCard = Ui.card(MainActivity.this);
-                    reqCard.addView(Ui.title(MainActivity.this, "🤝 " + Lang.t(MainActivity.this, "طلبات الصداقة", "Demandes d'amis", "Friend Requests") + " (" + incoming.length() + ")", 15f));
-                    for (int i = 0; i < incoming.length(); i++) {
-                        JSONObject r = incoming.optJSONObject(i);
-                        if (r == null) continue;
-                        final int reqId = r.optInt("id");
-                        JSONObject sender = r.optJSONObject("sender");
-                        String sname = sender != null ? sender.optString("name", "") : "";
+        if (ApiClient.isLoggedIn(this)) {
+            ApiClient.get(this, "/api/friends/overview", new ApiClient.Callback() {
+                @Override
+                public void onSuccess(int code, JSONObject data) {
+                    if (activeTab != 5) return;
+                    JSONArray incoming = data.optJSONArray("incoming_requests");
+                    if (incoming != null && incoming.length() > 0) {
+                        LinearLayout reqCard = Ui.card(MainActivity.this);
+                        reqCard.addView(Ui.title(MainActivity.this, "🤝 " + Lang.t(MainActivity.this, "طلبات الصداقة", "Demandes d'amis", "Friend Requests") + " (" + incoming.length() + ")", 15f));
+                        for (int i = 0; i < incoming.length(); i++) {
+                            JSONObject r = incoming.optJSONObject(i);
+                            if (r == null) continue;
+                            final int reqId = r.optInt("id");
+                            JSONObject sender = r.optJSONObject("sender");
+                            String sname = sender != null ? sender.optString("name", "") : "";
 
-                        LinearLayout row = new LinearLayout(MainActivity.this);
-                        row.setOrientation(LinearLayout.HORIZONTAL);
-                        row.setGravity(Gravity.CENTER_VERTICAL);
-                        row.setPadding(0, Ui.dp(MainActivity.this, 6), 0, Ui.dp(MainActivity.this, 6));
-                        TextView tv = Ui.title(MainActivity.this, sname, 13.5f);
-                        tv.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-                        row.addView(tv);
+                            LinearLayout row = new LinearLayout(MainActivity.this);
+                            row.setOrientation(LinearLayout.HORIZONTAL);
+                            row.setGravity(Gravity.CENTER_VERTICAL);
+                            row.setPadding(0, Ui.dp(MainActivity.this, 6), 0, Ui.dp(MainActivity.this, 6));
+                            TextView tv = Ui.title(MainActivity.this, sname, 13.5f);
+                            tv.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                            row.addView(tv);
 
-                        Button acc = Ui.primaryButton(MainActivity.this, "✓ " + Lang.t(MainActivity.this, "قبول", "Accepter", "Accept"));
-                        acc.setOnClickListener(new View.OnClickListener() {
-                            @Override
-                            public void onClick(View v) {
-                                ApiClient.post(MainActivity.this, "/api/friends/requests/" + reqId + "/accept", new JSONObject(), new ApiClient.Callback() {
-                                    @Override
-                                    public void onSuccess(int code, JSONObject res) {
-                                        loadSearchAndFriendsTab(query, typeFilter);
-                                    }
-                                    @Override public void onError(int code, String message) {}
-                                });
-                            }
-                        });
-                        row.addView(acc);
-                        reqCard.addView(row);
+                            Button acc = Ui.primaryButton(MainActivity.this, "✓ " + Lang.t(MainActivity.this, "قبول", "Accepter", "Accept"));
+                            acc.setOnClickListener(new View.OnClickListener() {
+                                @Override
+                                public void onClick(View v) {
+                                    ApiClient.post(MainActivity.this, "/api/friends/requests/" + reqId + "/accept", new JSONObject(), new ApiClient.Callback() {
+                                        @Override
+                                        public void onSuccess(int code, JSONObject res) {
+                                            loadSearchAndFriendsTab(query, typeFilter);
+                                        }
+                                        @Override public void onError(int code, String message) {}
+                                    });
+                                }
+                            });
+                            row.addView(acc);
+                            reqCard.addView(row);
+                        }
+                        if (pageBody.getChildCount() > 1) pageBody.addView(reqCard, 1);
+                        else pageBody.addView(reqCard);
                     }
-                    if (pageBody.getChildCount() > 1) pageBody.addView(reqCard, 1);
-                    else pageBody.addView(reqCard);
                 }
-            }
-            @Override public void onError(int code, String message) {}
-        });
+                @Override public void onError(int code, String message) {}
+            });
+        }
     }
 
     private void renderSearchResults(LinearLayout box, JSONObject data) {
         box.removeAllViews();
+        final boolean loggedIn = ApiClient.isLoggedIn(this);
         JSONArray users = data.optJSONArray("users");
         if (users != null && users.length() > 0) {
             LinearLayout uCard = Ui.card(this);
@@ -1043,6 +1107,7 @@ public class MainActivity extends Activity {
                 if (u == null) continue;
                 final int uid = u.optInt("id");
                 final String uname = u.optString("name", "");
+                final boolean isDoc = u.optBoolean("is_doctor", false);
 
                 LinearLayout r = new LinearLayout(this);
                 r.setOrientation(LinearLayout.HORIZONTAL);
@@ -1057,7 +1122,7 @@ public class MainActivity extends Activity {
                 ApiClient.loadImage(this, u.optString("avatar", ""), av, true, uname);
                 r.addView(av);
 
-                TextView tv = Ui.title(this, uname, 14f);
+                TextView tv = Ui.title(this, uname + (isDoc ? " 🩺" : ""), 14f);
                 tv.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
                 tv.setOnClickListener(new View.OnClickListener() {
                     @Override
@@ -1070,14 +1135,28 @@ public class MainActivity extends Activity {
                 });
                 r.addView(tv);
 
-                Button chatBtn = Ui.primaryButton(this, "💬 " + Lang.t(this, "مراسلة", "Message", "Chat"));
-                chatBtn.setOnClickListener(new View.OnClickListener() {
-                    @Override
-                    public void onClick(View v) {
-                        startDirectChatWithUser(uid, uname, u.optString("avatar", ""), u.optBoolean("is_online", false));
-                    }
-                });
-                r.addView(chatBtn);
+                if (loggedIn) {
+                    Button chatBtn = Ui.primaryButton(this, "💬 " + Lang.t(this, "مراسلة", "Message", "Chat"));
+                    chatBtn.setOnClickListener(new View.OnClickListener() {
+                        @Override
+                        public void onClick(View v) {
+                            startDirectChatWithUser(uid, uname, u.optString("avatar", ""), u.optBoolean("is_online", false));
+                        }
+                    });
+                    r.addView(chatBtn);
+                } else {
+                    Button openBtn = Ui.outlineButton(this, Lang.t(this, "عرض", "Profil", "View"));
+                    openBtn.setOnClickListener(new View.OnClickListener() {
+                        @Override
+                        public void onClick(View v) {
+                            Intent d = new Intent(MainActivity.this, EntityDetailActivity.class);
+                            d.putExtra("mode", "user");
+                            d.putExtra("id", uid);
+                            startActivity(d);
+                        }
+                    });
+                    r.addView(openBtn);
+                }
                 uCard.addView(r);
             }
             box.addView(uCard);
@@ -1139,9 +1218,63 @@ public class MainActivity extends Activity {
     // ==================== TAB 4: ACCOUNT & NOTIFICATIONS ====================
     private void loadAccountAndNotificationsTab() {
         pageBody.removeAllViews();
+
+        if (!ApiClient.isLoggedIn(this)) {
+            LinearLayout guestAcc = Ui.card(this);
+            guestAcc.addView(Ui.title(this, "🔑 " + Lang.t(this,
+                "الدخول أو إنشاء حساب جديد",
+                "Connexion ou Inscription",
+                "Sign In or Create Account"), 16f));
+            guestAcc.addView(Ui.sub(this, Lang.t(this,
+                "سجّل حسابك للتعليق والمراسلة عبر المسنجر. إذا كنت طبيباً (🩺 طبيب / Médecin) ستحصل تلقائياً على خدمة النشر الطبي بالذكاء الاصطناعي بالفرنسية.",
+                "Inscrivez-vous pour commenter et utiliser Messenger. Les médecins (🩺 Médecin) accèdent au Studio Médical IA en français.",
+                "Sign up to comment and use Messenger. Doctors (🩺 Doctor) unlock the French AI Medical Publishing Studio."), 12.5f));
+
+            Button loginBtn = Ui.primaryButton(this, "🔑 " + Lang.t(this, "تسجيل الدخول / إنشاء حساب", "Se connecter / S'inscrire", "Sign In / Register"));
+            LinearLayout.LayoutParams lbp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lbp.topMargin = Ui.dp(this, 10);
+            loginBtn.setLayoutParams(lbp);
+            loginBtn.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    goAuth();
+                }
+            });
+            guestAcc.addView(loginBtn);
+
+            Button langRow = Ui.outlineButton(this, Lang.t(this, "🌐 تغيير اللغة (العربية / FR / EN)", "🌐 Changer la langue (AR / FR / EN)", "🌐 Change Language (AR / FR / EN)"));
+            LinearLayout.LayoutParams lrp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lrp.topMargin = Ui.dp(this, 8);
+            langRow.setLayoutParams(lrp);
+            langRow.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    Lang.showPicker(MainActivity.this, new Runnable() {
+                        @Override
+                        public void run() {
+                            buildMainShell();
+                            selectTab(activeTab);
+                        }
+                    });
+                }
+            });
+            guestAcc.addView(langRow);
+            pageBody.addView(guestAcc);
+
+            LinearLayout dev = Ui.card(this);
+            dev.setGravity(Gravity.CENTER_HORIZONTAL);
+            dev.addView(Ui.title(this, "🇩🇿 SETIFBOOK Native Android v2.2", 13.5f));
+            dev.addView(Ui.sub(this, "د. محمد سعودي — Dr Saoudi Mohamed · +213657348908", 12.5f));
+            pageBody.addView(dev);
+            return;
+        }
+
         final JSONObject me = ApiClient.getCachedUser(this);
         final String myName = me.optString("name", Lang.t(this, "مستخدم", "Membre", "User"));
         final int myId = me.optInt("id", 0);
+        final String profCode = me.optString("profession", "");
+        final String specCode = me.optString("medical_specialty", "");
+        final boolean isDoctor = me.optBoolean("is_doctor", false) || "doctor".equals(profCode);
 
         LinearLayout profCard = Ui.card(this);
         profCard.setGravity(Gravity.CENTER_HORIZONTAL);
@@ -1152,8 +1285,33 @@ public class MainActivity extends Activity {
         ApiClient.loadImage(this, me.optString("avatar", ""), av, true, myName);
         profCard.addView(av);
 
-        profCard.addView(Ui.title(this, myName, 18f));
+        profCard.addView(Ui.title(this, myName + (isDoctor ? " 🩺" : ""), 18f));
         profCard.addView(Ui.sub(this, me.optString("email", ""), 12.5f));
+
+        String profBadgeText = MedicalCatalog.professionLabel(this, profCode.length() > 0 ? profCode : "other");
+        if (isDoctor && specCode.length() > 0 && !"null".equals(specCode)) {
+            profBadgeText += " · " + MedicalCatalog.specialtyFrenchTitle(specCode);
+        }
+        TextView profBadge = Ui.sub(this, profBadgeText, 12.5f);
+        profBadge.setTextColor(ApiClient.isDark(this) ? 0xFF34D399 : Ui.EMERALD);
+        profCard.addView(profBadge);
+
+        if (isDoctor) {
+            Button docStudioBtn = Ui.goldButton(this, "🩺 " + Lang.t(this,
+                "استوديو النشر الطبي بالذكاء الاصطناعي (للأطباء)",
+                "Studio Médical IA en Français (Médecins)",
+                "French AI Medical Studio (Doctors Only)"));
+            LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            dlp.topMargin = Ui.dp(this, 8);
+            docStudioBtn.setLayoutParams(dlp);
+            docStudioBtn.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    selectTab(3);
+                }
+            });
+            profCard.addView(docStudioBtn);
+        }
 
         LinearLayout pActions = new LinearLayout(this);
         pActions.setOrientation(LinearLayout.HORIZONTAL);
@@ -1175,7 +1333,7 @@ public class MainActivity extends Activity {
         });
         pActions.addView(picBtn);
 
-        Button editBtn = Ui.primaryButton(this, Lang.t(this, "✏️ تعديل بياناتي", "✏️ Modifier", "✏️ Edit Profile"));
+        Button editBtn = Ui.primaryButton(this, Lang.t(this, "✏️ تعديل والمهنة", "✏️ Profil & Métier", "✏️ Edit & Profession"));
         editBtn.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         editBtn.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -1295,7 +1453,7 @@ public class MainActivity extends Activity {
 
         LinearLayout dev = Ui.card(this);
         dev.setGravity(Gravity.CENTER_HORIZONTAL);
-        dev.addView(Ui.title(this, "🇩🇿 SETIFBOOK Native Android v2.1", 13.5f));
+        dev.addView(Ui.title(this, "🇩🇿 SETIFBOOK Native Android v2.2", 13.5f));
         TextView srvTv = Ui.sub(this, "🟢 " + ApiClient.getServerUrl(this), 12f);
         srvTv.setTextColor(ApiClient.isDark(this) ? 0xFF34D399 : Ui.EMERALD);
         dev.addView(srvTv);
@@ -1304,29 +1462,89 @@ public class MainActivity extends Activity {
     }
 
     private void promptEditProfile(JSONObject me) {
+        ScrollView sv = new ScrollView(this);
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         int p = Ui.dp(this, 14);
         box.setPadding(p, p, p, p);
+        sv.addView(box);
+
         final EditText etName = Ui.input(this, Lang.t(this, "الاسم", "Nom", "Name"), false, false);
         etName.setText(me.optString("name", ""));
+        box.addView(etName);
+
+        final String curProf = me.optString("profession", "");
+        final String[] selProf = new String[]{(curProf.length() == 0 || "null".equals(curProf)) ? "other" : curProf};
+        final String curSpec = me.optString("medical_specialty", "");
+        final String[] selSpec = new String[]{(curSpec.length() == 0 || "null".equals(curSpec)) ? "medecine_generale" : curSpec};
+
+        final Button btnProf = Ui.outlineButton(this, MedicalCatalog.professionLabel(this, selProf[0]));
+        LinearLayout.LayoutParams prlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        prlp.topMargin = Ui.dp(this, 8);
+        btnProf.setLayoutParams(prlp);
+        box.addView(btnProf);
+
+        final Button btnSpec = Ui.outlineButton(this, MedicalCatalog.specialtyLabel(this, selSpec[0]));
+        LinearLayout.LayoutParams splp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        splp.topMargin = Ui.dp(this, 6);
+        btnSpec.setLayoutParams(splp);
+        btnSpec.setVisibility("doctor".equals(selProf[0]) ? View.VISIBLE : View.GONE);
+        box.addView(btnSpec);
+
+        btnProf.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                MedicalCatalog.pickProfession(MainActivity.this, new MedicalCatalog.SlugCallback() {
+                    @Override
+                    public void onPicked(String slug) {
+                        selProf[0] = slug;
+                        btnProf.setText(MedicalCatalog.professionLabel(MainActivity.this, slug));
+                        btnSpec.setVisibility("doctor".equals(slug) ? View.VISIBLE : View.GONE);
+                    }
+                });
+            }
+        });
+
+        btnSpec.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                MedicalCatalog.pickSpecialty(MainActivity.this, new MedicalCatalog.SlugCallback() {
+                    @Override
+                    public void onPicked(String slug) {
+                        selSpec[0] = slug;
+                        btnSpec.setText(MedicalCatalog.specialtyLabel(MainActivity.this, slug));
+                    }
+                });
+            }
+        });
+
         final EditText etLoc = Ui.input(this, Lang.t(this, "الولاية / المدينة", "Ville", "City / Wilaya"), false, false);
         etLoc.setText("null".equals(me.optString("location", "")) ? "" : me.optString("location", ""));
+        LinearLayout.LayoutParams lclp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lclp.topMargin = Ui.dp(this, 8);
+        etLoc.setLayoutParams(lclp);
+        box.addView(etLoc);
+
         final EditText etBio = Ui.input(this, Lang.t(this, "النبذة الشخصية...", "Biographie...", "Bio..."), false, true);
         etBio.setText("null".equals(me.optString("bio", "")) ? "" : me.optString("bio", ""));
-        box.addView(etName);
-        box.addView(etLoc);
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        blp.topMargin = Ui.dp(this, 8);
+        etBio.setLayoutParams(blp);
         box.addView(etBio);
 
         new AlertDialog.Builder(this)
-            .setTitle("✏️ " + Lang.t(this, "تعديل الملف الشخصي", "Modifier le profil", "Edit Profile"))
-            .setView(box)
+            .setTitle("✏️ " + Lang.t(this, "تعديل الملف الشخصي والمهنة", "Profil & Profession", "Edit Profile & Profession"))
+            .setView(sv)
             .setPositiveButton(Lang.t(this, "حفظ", "Enregistrer", "Save"), new DialogInterface.OnClickListener() {
                 @Override
                 public void onClick(DialogInterface dialog, int which) {
                     try {
                         JSONObject b = new JSONObject();
                         b.put("name", etName.getText().toString().trim());
+                        b.put("profession", selProf[0]);
+                        if ("doctor".equals(selProf[0])) {
+                            b.put("medical_specialty", selSpec[0]);
+                        }
                         b.put("location", etLoc.getText().toString().trim());
                         b.put("bio", etBio.getText().toString().trim());
                         ApiClient.put(MainActivity.this, "/api/profile", b, new ApiClient.Callback() {

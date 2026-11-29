@@ -11,6 +11,7 @@ import GroupDetailView from './views/GroupDetailView';
 import NotificationsView from './views/NotificationsView';
 import SearchView from './views/SearchView';
 import SinglePostView from './views/SinglePostView';
+import MedicalPortalView from './views/MedicalPortalView';
 
 // Multi-Level Admin & User Dashboards
 import SuperAdminDashboard from './views/dashboards/SuperAdminDashboard';
@@ -24,8 +25,9 @@ Vue.use(VueRouter);
 const router = new VueRouter({
     mode: 'history',
     routes: [
-        // Core Social Platform
+        // Core Social Platform & Medical Portal
         { path: '/', name: 'home', component: NewsFeed },
+        { path: '/medical', name: 'medical', component: MedicalPortalView },
         { path: '/friends', name: 'friends', component: FriendsView },
         { path: '/messages', name: 'messages', component: MessengerView },
         { path: '/messages/:userId', name: 'messages.user', component: MessengerView },
@@ -81,6 +83,28 @@ const router = new VueRouter({
     scrollBehavior() {
         return { x: 0, y: 0 };
     },
+});
+
+router.beforeEach((to, from, next) => {
+    const isGuest = typeof window !== 'undefined' && Boolean(window.SETIFBOOK_IS_GUEST);
+    if (!isGuest) {
+        return next();
+    }
+    const p = to.path || '/';
+    const requiresAuth =
+        p.startsWith('/messages') ||
+        p.startsWith('/friends') ||
+        p.startsWith('/notifications') ||
+        p.startsWith('/dashboard') ||
+        p.startsWith('/admin') ||
+        p.startsWith('/moderator') ||
+        p.includes('/manage');
+
+    if (requiresAuth) {
+        window.location.href = '/login';
+        return;
+    }
+    next();
 });
 
 export default router;

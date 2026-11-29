@@ -18,16 +18,16 @@ class SearchApiController extends Controller
 {
     public function search(Request $request)
     {
-        $viewer = $request->user();
+        $viewer = $request->user('api') ?: $request->user();
         $q = trim((string) $request->query('q', ''));
-        $blockedIds = $viewer->blockedAllIds();
+        $blockedIds = $viewer ? $viewer->blockedAllIds() : [];
 
-        $followedPageIds = PageFollower::where('user_id', $viewer->id)
+        $followedPageIds = $viewer ? PageFollower::where('user_id', $viewer->id)
             ->pluck('page_id')
             ->map('intval')
-            ->all();
+            ->all() : [];
 
-        $memberships = GroupMember::where('user_id', $viewer->id)->get()->keyBy('group_id');
+        $memberships = $viewer ? GroupMember::where('user_id', $viewer->id)->get()->keyBy('group_id') : collect([]);
 
         // When query is empty (discovery mode): return active Pages & Groups so user can browse/join/follow immediately
         if ($q === '') {
@@ -125,18 +125,18 @@ class SearchApiController extends Controller
             ->values();
 
         // 4. Posts
-        $friendIds = $viewer->friendIds();
-        $approvedGroupIds = GroupMember::where('user_id', $viewer->id)
+        $friendIds = $viewer ? $viewer->friendIds() : [];
+        $approvedGroupIds = $viewer ? GroupMember::where('user_id', $viewer->id)
             ->where('status', 'approved')
             ->pluck('group_id')
-            ->all();
+            ->all() : [];
         $publicGroupIds = Group::where('privacy', 'public')
             ->whereRaw("COALESCE(status, 'active') = 'active'")
             ->pluck('id')
             ->all();
         $visibleGroupIds = array_values(array_unique(array_merge($approvedGroupIds, $publicGroupIds)));
 
-        $postsQuery = Post::with(['user', 'page', 'group', 'sharedPost.user'])
+        $postsQuery = Post::with(['user.userRoles.role', 'page', 'group', 'sharedPost.user.userRoles.role'])
             ->withCount(['likes', 'comments', 'shares'])
             ->whereRaw("COALESCE(moderation_status, 'approved') = 'approved'")
             ->whereRaw('LOWER(body) LIKE ?', [$needle]);
@@ -144,10 +144,13 @@ class SearchApiController extends Controller
             $postsQuery->whereNotIn('user_id', $blockedIds);
         }
         $posts = $postsQuery->where(function ($sub) use ($viewer, $friendIds, $visibleGroupIds) {
-            $sub->where('user_id', $viewer->id)
-                ->orWhere(function ($s) {
-                    $s->whereNull('group_id')->where('visibility', 'public');
-                });
+            $sub->where(function ($s) {
+                $s->whereNull('group_id')->where('visibility', 'public');
+            });
+
+            if ($viewer) {
+                $sub->orWhere('user_id', $viewer->id);
+            }
 
             if (!empty($friendIds)) {
                 $sub->orWhere(function ($s) use ($friendIds) {
@@ -164,9 +167,9 @@ class SearchApiController extends Controller
             ->get();
 
         $postIds = $posts->pluck('id')->all();
-        $likedPostIds = empty($postIds) ? [] : PostLike::where('user_id', $viewer->id)
+        $likedPostIds = (!$viewer || empty($postIds)) ? [] : PostLike::where('user_id', $viewer->id)
             ->whereIn('post_id', $postIds)->pluck('post_id')->map('intval')->all();
-        $savedPostIds = empty($postIds) ? [] : SavedPost::where('user_id', $viewer->id)
+        $savedPostIds = (!$viewer || empty($postIds)) ? [] : SavedPost::where('user_id', $viewer->id)
             ->whereIn('post_id', $postIds)->pluck('post_id')->map('intval')->all();
 
         return response()->json([

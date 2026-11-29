@@ -96,6 +96,50 @@
                         <label class="font-extrabold block mb-1">{{ $t('website_label') }}</label>
                         <input v-model="profileForm.website" type="text" class="sb-input text-xs">
                     </div>
+                    <div>
+                        <label class="font-extrabold block mb-1">🩺 {{ tr('Profession', 'المهنة', 'Profession') }}</label>
+                        <select v-model="profileForm.profession" class="sb-input text-xs">
+                            <option value="doctor">🩺 طبيب — Médecin (Publication Médicale IA)</option>
+                            <option value="dentist">🦷 طبيب أسنان — Chirurgien-dentiste</option>
+                            <option value="pharmacist">💊 صيدلي — Pharmacien</option>
+                            <option value="nurse">🏥 ممرض — Infirmier</option>
+                            <option value="professor">🎓 أستاذ جامعي / باحث — Professeur / Chercheur</option>
+                            <option value="teacher">📚 أستاذ تعليم — Enseignant</option>
+                            <option value="engineer">⚙️ مهندس — Ingénieur</option>
+                            <option value="lawyer">⚖️ محامي / حقوقي — Avocat / Juriste</option>
+                            <option value="student">📖 طالب — Étudiant</option>
+                            <option value="merchant">💼 تاجر / رائد أعمال — Commerçant</option>
+                            <option value="journalist">📰 صحفي / إعلامي — Journaliste</option>
+                            <option value="civil_servant">🏛️ موظف — Fonctionnaire</option>
+                            <option value="artisan">🛠️ حرفي / مهنة حرة — Artisan</option>
+                            <option value="other">👤 مهنة أخرى — Autre profession</option>
+                        </select>
+                    </div>
+                    <div v-if="profileForm.profession === 'doctor'">
+                        <label class="font-extrabold block mb-1">🔬 {{ tr('Spécialité médicale', 'الاختصاص الطبي', 'Medical Specialty') }}</label>
+                        <select v-model="profileForm.medical_specialty" class="sb-input text-xs">
+                            <option value="medecine_generale">Médecine Générale & Interne — الطب العام والداخلي</option>
+                            <option value="cardiologie">Cardiologie — أمراض القلب والشرايين</option>
+                            <option value="pediatrie">Pédiatrie — طب الأطفال</option>
+                            <option value="neurologie">Neurologie — طب الأعصاب</option>
+                            <option value="endocrinologie">Endocrinologie & Diabétologie — الغدد الصماء والسكري</option>
+                            <option value="oncologie">Oncologie & Hématologie — الأورام وأمراض الدم</option>
+                            <option value="gastro_enterologie">Gastro-entérologie — الجهاز الهضمي</option>
+                            <option value="pneumologie">Pneumologie — الأمراض الصدرية</option>
+                            <option value="gynecologie_obstetrique">Gynécologie & Obstétrique — النساء والتوليد</option>
+                            <option value="chirurgie_generale">Chirurgie Générale — الجراحة العامة</option>
+                            <option value="orthopedie_rhumatologie">Orthopédie & Rhumatologie — العظام والروماتيزم</option>
+                            <option value="nephrologie_urologie">Néphrologie & Urologie — الكلى والمسالك</option>
+                            <option value="dermatologie">Dermatologie — الأمراض الجلدية</option>
+                            <option value="ophtalmologie">Ophtalmologie — طب العيون</option>
+                            <option value="orl">ORL — الأنف والأذن والحنجرة</option>
+                            <option value="psychiatrie">Psychiatrie — الطب النفسي</option>
+                            <option value="maladies_infectieuses">Maladies Infectieuses — الأمراض المعدية</option>
+                            <option value="urgences_reanimation">Urgences & Réanimation — الاستعجالات والإنعاش</option>
+                            <option value="radiologie">Radiologie — الأشعة والتصوير الطبي</option>
+                            <option value="sante_publique">Santé Publique — الصحة العمومية</option>
+                        </select>
+                    </div>
                     <div class="flex flex-wrap gap-2 pt-1">
                         <label class="sb-btn-outline text-xs cursor-pointer">
                             📷 {{ $t('change_avatar') }}
@@ -330,7 +374,7 @@ export default {
     data() {
         return {
             overviewData: { stats: {}, managed_pages: [], followed_pages: [], my_groups: [] },
-            profileForm: { name: '', bio: '', location: '', website: '', avatar: null, cover: null },
+            profileForm: { name: '', bio: '', location: '', website: '', profession: 'other', medical_specialty: 'medecine_generale', avatar: null, cover: null },
             securityForm: { email: '', current_password: '', new_password: '', new_password_confirmation: '' },
             activeContentTab: 'my_posts',
             myContent: { my_posts: [], saved_posts: [], media_posts: [], my_comments: [] },
@@ -402,6 +446,8 @@ export default {
                 bio: this.authUser.bio || '',
                 location: this.authUser.location || '',
                 website: this.authUser.website || '',
+                profession: this.authUser.profession || 'other',
+                medical_specialty: this.authUser.medical_specialty || 'medecine_generale',
                 avatar: null,
                 cover: null,
             };
@@ -444,6 +490,8 @@ export default {
                 bio: this.profileForm.bio,
                 location: this.profileForm.location,
                 website: this.profileForm.website,
+                profession: this.profileForm.profession,
+                medical_specialty: this.profileForm.profession === 'doctor' ? this.profileForm.medical_specialty : null,
             };
             if (this.profileForm.avatar) payload.avatar = this.profileForm.avatar;
             if (this.profileForm.cover) payload.cover = this.profileForm.cover;

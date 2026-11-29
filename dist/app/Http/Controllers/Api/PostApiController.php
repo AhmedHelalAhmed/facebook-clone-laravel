@@ -26,8 +26,23 @@ use Illuminate\Support\Facades\DB;
 
 class PostApiController extends Controller
 {
-    public static function canViewPost(Post $post, User $viewer): bool
+    public static function canViewPost(Post $post, ?User $viewer = null): bool
     {
+        if (!$viewer) {
+            if (($post->moderation_status ?: 'approved') !== 'approved') {
+                return false;
+            }
+            if ($post->group_id) {
+                $group = $post->relationLoaded('group') ? $post->group : Group::find($post->group_id);
+                return $group && ($group->status ?: 'active') === 'active' && ($group->privacy ?: 'public') === 'public';
+            }
+            if ($post->page_id) {
+                $page = $post->relationLoaded('page') ? $post->page : Page::find($post->page_id);
+                return $page && ($page->status ?: 'active') === 'active';
+            }
+            return ($post->visibility ?: 'public') === 'public';
+        }
+
         if ($viewer->isPlatformModerator()) {
             return true;
         }
@@ -87,7 +102,43 @@ class PostApiController extends Controller
 
     public function feed(Request $request)
     {
-        $viewer = $request->user();
+        $viewer = $request->user('api') ?: $request->user();
+
+        if (!$viewer) {
+            $publicGroupIds = Group::where('privacy', 'public')
+                ->whereRaw("COALESCE(status, 'active') = 'active'")
+                ->pluck('id')
+                ->all();
+            $publicPageIds = Page::whereRaw("COALESCE(status, 'active') = 'active'")
+                ->pluck('id')
+                ->all();
+
+            $posts = Post::with(['user.userRoles.role', 'page', 'group', 'sharedPost.user.userRoles.role', 'sharedPost.page', 'sharedPost.group'])
+                ->withCount(['likes', 'comments', 'shares'])
+                ->where('moderation_status', 'approved')
+                ->where(function ($q) use ($publicPageIds, $publicGroupIds) {
+                    $q->where(function ($sub) {
+                        $sub->whereNull('group_id')->whereNull('page_id')->where('visibility', 'public');
+                    });
+                    if (!empty($publicPageIds)) {
+                        $q->orWhereIn('page_id', $publicPageIds);
+                    }
+                    if (!empty($publicGroupIds)) {
+                        $q->orWhereIn('group_id', $publicGroupIds);
+                    }
+                })
+                ->orderBy('created_at', 'desc')
+                ->orderBy('id', 'desc')
+                ->limit(60)
+                ->get();
+
+            return response()->json([
+                'posts' => $posts->map(function (Post $p) {
+                    return SocialSerializer::post($p, null, [], []);
+                })->values(),
+            ]);
+        }
+
         $blockedIds = $viewer->blockedAndBlockerIds();
         $friendIds = array_values(array_diff($viewer->friendIds(), $blockedIds));
 
@@ -196,8 +247,8 @@ class PostApiController extends Controller
 
     public function show(Request $request, $postId)
     {
-        $viewer = $request->user();
-        $post = Post::with(['user', 'page', 'group', 'sharedPost.user', 'sharedPost.page', 'sharedPost.group'])
+        $viewer = $request->user('api') ?: $request->user();
+        $post = Post::with(['user.userRoles.role', 'page', 'group', 'sharedPost.user.userRoles.role', 'sharedPost.page', 'sharedPost.group'])
             ->withCount(['likes', 'comments', 'shares'])
             ->findOrFail($postId);
 

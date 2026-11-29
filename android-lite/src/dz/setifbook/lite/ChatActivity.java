@@ -50,6 +50,14 @@ public class ChatActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        if (!ApiClient.isLoggedIn(this)) {
+            Ui.toast(this, Lang.t(this,
+                "🔒 المسنجر مخصص للأعضاء المسجلين فقط.",
+                "🔒 Messenger réservé aux membres connectés.",
+                "🔒 Messenger is for signed-in members only."));
+            finish();
+            return;
+        }
         conversationId = getIntent().getIntExtra("conversation_id", 0);
         partnerName = getIntent().getStringExtra("partner_name");
         if (partnerName == null) partnerName = "محادثة المسنجر";
@@ -82,65 +90,30 @@ public class ChatActivity extends Activity {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(Ui.bgPage(this));
-        root.addView(Ui.algeriaRibbon(this));
-
-        // Emerald Messenger Header
-        LinearLayout topBar = new LinearLayout(this);
-        topBar.setOrientation(LinearLayout.HORIZONTAL);
-        topBar.setGravity(Gravity.CENTER_VERTICAL);
-        topBar.setBackgroundColor(Ui.EMERALD);
-        int hp = Ui.dp(this, 10);
-        topBar.setPadding(hp, hp, hp, hp);
-
-        Button backBtn = Ui.goldButton(this, Lang.t(this, "→ رجوع", "← Retour", "← Back"));
-        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        blp.setMarginEnd(Ui.dp(this, 8));
-        backBtn.setLayoutParams(blp);
-        backBtn.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                finish();
-            }
-        });
-        topBar.addView(backBtn);
 
         ImageView av = new ImageView(this);
-        int as = Ui.dp(this, 38);
-        LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(as, as);
-        alp.setMarginEnd(Ui.dp(this, 8));
-        av.setLayoutParams(alp);
         ApiClient.loadImage(this, partnerAvatar, av, true, partnerName);
-        topBar.addView(av);
 
-        LinearLayout infoCol = new LinearLayout(this);
-        infoCol.setOrientation(LinearLayout.VERTICAL);
-        infoCol.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-
-        TextView tvName = new TextView(this);
-        tvName.setText(partnerName);
-        tvName.setTextColor(0xFFFFFFFF);
-        tvName.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
-        tvName.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
-        infoCol.addView(tvName);
-
-        TextView tvState = new TextView(this);
-        tvState.setText(partnerOnline ? "🟢 متصل الآن · مسنجر فوري" : "💬 مسنجر SETIFBOOK الفوري");
-        tvState.setTextColor(0xFFD1FAE5);
-        tvState.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
-        infoCol.addView(tvState);
-        topBar.addView(infoCol);
-
-        Button refreshBtn = Ui.outlineButton(this, "🔄");
-        refreshBtn.setLayoutParams(new LinearLayout.LayoutParams(Ui.dp(this, 42), Ui.dp(this, 36)));
+        Button refreshBtn = Ui.topActionChip(this, "🔄", false);
         refreshBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 fetchMessages(true);
             }
         });
-        topBar.addView(refreshBtn);
 
-        root.addView(topBar);
+        root.addView(Ui.cleanTopBar(
+            this,
+            (partnerOnline ? "🟢 " : "💬 ") + partnerName,
+            new Runnable() {
+                @Override
+                public void run() {
+                    finish();
+                }
+            },
+            new View[]{refreshBtn},
+            av
+        ));
 
         // Scrollable Chat Bubbles Area
         scrollView = new ScrollView(this);

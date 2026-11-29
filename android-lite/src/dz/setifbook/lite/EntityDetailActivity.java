@@ -43,41 +43,30 @@ public class EntityDetailActivity extends Activity {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(Ui.bgPage(this));
-        root.addView(Ui.algeriaRibbon(this));
 
-        LinearLayout top = new LinearLayout(this);
-        top.setOrientation(LinearLayout.HORIZONTAL);
-        top.setGravity(Gravity.CENTER_VERTICAL);
-        top.setBackgroundColor(Ui.EMERALD);
-        int p = Ui.dp(this, 10);
-        top.setPadding(p, p, p, p);
-
-        Button back = Ui.goldButton(this, Lang.t(this, "→ رجوع", "← Retour", "← Back"));
-        back.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                finish();
-            }
-        });
-        top.addView(back);
-
-        topTitle = new TextView(this);
-        topTitle.setText("  ⏳ " + Lang.t(this, "جاري التحميل...", "Chargement...", "Loading..."));
-        topTitle.setTextColor(0xFFFFFFFF);
-        topTitle.setTextSize(16f);
-        topTitle.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
-        topTitle.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        top.addView(topTitle);
-
-        Button refresh = Ui.outlineButton(this, "🔄");
+        Button refresh = Ui.topActionChip(this, "🔄", false);
         refresh.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 loadData();
             }
         });
-        top.addView(refresh);
-        root.addView(top);
+
+        TextView[] outTitle = new TextView[1];
+        LinearLayout headerWrap = Ui.cleanTopBar(
+            this,
+            Lang.t(this, "التفاصيل", "Détails", "Details"),
+            new Runnable() {
+                @Override
+                public void run() {
+                    finish();
+                }
+            },
+            new View[]{refresh},
+            outTitle
+        );
+        topTitle = outTitle[0];
+        root.addView(headerWrap);
 
         ScrollView sv = new ScrollView(this);
         sv.setFillViewport(true);
@@ -162,7 +151,19 @@ public class EntityDetailActivity extends Activity {
         ApiClient.loadImage(this, u.optString("avatar", ""), av, true, name);
         hero.addView(av);
 
-        hero.addView(Ui.title(this, name, 18f));
+        boolean isDoc = u.optBoolean("is_doctor", false) || "doctor".equals(u.optString("profession", ""));
+        hero.addView(Ui.title(this, name + (isDoc ? " 🩺" : ""), 18f));
+        String profCode = u.optString("profession", "");
+        if (profCode.length() > 0 && !"null".equals(profCode)) {
+            String pLbl = MedicalCatalog.professionLabel(this, profCode);
+            String sp = u.optString("medical_specialty", "");
+            if (isDoc && sp.length() > 0 && !"null".equals(sp)) {
+                pLbl += " · " + MedicalCatalog.specialtyFrenchTitle(sp);
+            }
+            TextView pTv = Ui.sub(this, pLbl, 12.5f);
+            pTv.setTextColor(ApiClient.isDark(this) ? 0xFF34D399 : Ui.EMERALD);
+            hero.addView(pTv);
+        }
         String bio = u.optString("bio", "");
         if (bio.length() > 0 && !"null".equals(bio)) {
             TextView tvBio = Ui.sub(this, bio, 13.5f);
@@ -175,7 +176,7 @@ public class EntityDetailActivity extends Activity {
         }
 
         int myId = ApiClient.getCachedUser(this).optInt("id", 0);
-        if (entityId != myId) {
+        if (ApiClient.isLoggedIn(this) && entityId != myId) {
             LinearLayout btns = new LinearLayout(this);
             btns.setOrientation(LinearLayout.HORIZONTAL);
             LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -252,30 +253,32 @@ public class EntityDetailActivity extends Activity {
             hero.addView(dTv);
         }
 
-        boolean isFollowing = pg.optBoolean("is_following", false);
-        Button followBtn = isFollowing ? Ui.outlineButton(this, "✓ متابَع (إلغاء المتابعة)") : Ui.primaryButton(this, "👍 إعجاب ومتابعة الصفحة");
-        LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 40));
-        flp.topMargin = Ui.dp(this, 10);
-        followBtn.setLayoutParams(flp);
-        followBtn.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                ApiClient.post(EntityDetailActivity.this, "/api/pages/" + entityId + "/follow", new JSONObject(), new ApiClient.Callback() {
-                    @Override
-                    public void onSuccess(int code, JSONObject res) {
-                        loadData();
-                    }
-                    @Override
-                    public void onError(int code, String message) {
-                        Ui.toast(EntityDetailActivity.this, message);
-                    }
-                });
-            }
-        });
-        hero.addView(followBtn);
+        if (ApiClient.isLoggedIn(this)) {
+            boolean isFollowing = pg.optBoolean("is_following", false);
+            Button followBtn = isFollowing ? Ui.outlineButton(this, "✓ متابَع (إلغاء المتابعة)") : Ui.primaryButton(this, "👍 إعجاب ومتابعة الصفحة");
+            LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 40));
+            flp.topMargin = Ui.dp(this, 10);
+            followBtn.setLayoutParams(flp);
+            followBtn.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    ApiClient.post(EntityDetailActivity.this, "/api/pages/" + entityId + "/follow", new JSONObject(), new ApiClient.Callback() {
+                        @Override
+                        public void onSuccess(int code, JSONObject res) {
+                            loadData();
+                        }
+                        @Override
+                        public void onError(int code, String message) {
+                            Ui.toast(EntityDetailActivity.this, message);
+                        }
+                    });
+                }
+            });
+            hero.addView(followBtn);
+        }
         bodyContainer.addView(hero);
 
-        if (pg.optBoolean("can_publish", false)) {
+        if (ApiClient.isLoggedIn(this) && pg.optBoolean("can_publish", false)) {
             bodyContainer.addView(buildScopedComposer("انشر باسم صفحة " + name + "...", entityId, 0));
         }
 
@@ -308,35 +311,37 @@ public class EntityDetailActivity extends Activity {
         }
 
         String mStatus = gr.optString("membership_status", "none");
-        boolean isMember = "approved".equals(mStatus) || gr.optBoolean("is_member", false) || gr.optBoolean("is_owner", false);
-        String joinLabel;
-        if (isMember) joinLabel = "✓ عضو في المجموعة (مغادرة)";
-        else if ("pending".equals(mStatus)) joinLabel = "⏳ طلب الولوج قيد المراجعة (إلغاء)";
-        else if ("private".equals(gr.optString("privacy"))) joinLabel = "🔑 إرسال طلب الولوج للمجموعة";
-        else joinLabel = "➕ الانضمام الفوري للمجموعة";
+        boolean isMember = ApiClient.isLoggedIn(this) && ("approved".equals(mStatus) || gr.optBoolean("is_member", false) || gr.optBoolean("is_owner", false));
+        if (ApiClient.isLoggedIn(this)) {
+            String joinLabel;
+            if (isMember) joinLabel = "✓ عضو في المجموعة (مغادرة)";
+            else if ("pending".equals(mStatus)) joinLabel = "⏳ طلب الولوج قيد المراجعة (إلغاء)";
+            else if ("private".equals(gr.optString("privacy"))) joinLabel = "🔑 إرسال طلب الولوج للمجموعة";
+            else joinLabel = "➕ الانضمام الفوري للمجموعة";
 
-        Button joinBtn = isMember ? Ui.outlineButton(this, joinLabel) : Ui.primaryButton(this, joinLabel);
-        LinearLayout.LayoutParams jlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 40));
-        jlp.topMargin = Ui.dp(this, 10);
-        joinBtn.setLayoutParams(jlp);
-        joinBtn.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                ApiClient.post(EntityDetailActivity.this, "/api/groups/" + entityId + "/join", new JSONObject(), new ApiClient.Callback() {
-                    @Override
-                    public void onSuccess(int code, JSONObject res) {
-                        String msg = res.optString("message", "تم تحديث العضوية");
-                        Ui.toast(EntityDetailActivity.this, msg);
-                        loadData();
-                    }
-                    @Override
-                    public void onError(int code, String message) {
-                        Ui.toast(EntityDetailActivity.this, message);
-                    }
-                });
-            }
-        });
-        hero.addView(joinBtn);
+            Button joinBtn = isMember ? Ui.outlineButton(this, joinLabel) : Ui.primaryButton(this, joinLabel);
+            LinearLayout.LayoutParams jlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 40));
+            jlp.topMargin = Ui.dp(this, 10);
+            joinBtn.setLayoutParams(jlp);
+            joinBtn.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    ApiClient.post(EntityDetailActivity.this, "/api/groups/" + entityId + "/join", new JSONObject(), new ApiClient.Callback() {
+                        @Override
+                        public void onSuccess(int code, JSONObject res) {
+                            String msg = res.optString("message", "تم تحديث العضوية");
+                            Ui.toast(EntityDetailActivity.this, msg);
+                            loadData();
+                        }
+                        @Override
+                        public void onError(int code, String message) {
+                            Ui.toast(EntityDetailActivity.this, message);
+                        }
+                    });
+                }
+            });
+            hero.addView(joinBtn);
+        }
         bodyContainer.addView(hero);
 
         // Pending Join Requests for Group Admins
@@ -385,7 +390,7 @@ public class EntityDetailActivity extends Activity {
             bodyContainer.addView(reqCard);
         }
 
-        if (isMember || ApiClient.getCachedUser(this).optBoolean("is_super_admin", false)) {
+        if (ApiClient.isLoggedIn(this) && (isMember || ApiClient.getCachedUser(this).optBoolean("is_super_admin", false))) {
             bodyContainer.addView(buildScopedComposer("شارك منشوراً مع أعضاء " + name + "...", 0, entityId));
         }
 

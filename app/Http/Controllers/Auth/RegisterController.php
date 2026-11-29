@@ -52,6 +52,8 @@ class RegisterController extends Controller
                 },
             ],
             'password' => ['required', 'string', 'min:8', 'confirmed'],
+            'profession' => ['nullable', 'string', 'in:' . implode(',', \App\Services\MedicalAiService::validProfessionSlugs())],
+            'medical_specialty' => ['nullable', 'string', 'max:80'],
         ]);
     }
 
@@ -62,11 +64,19 @@ class RegisterController extends Controller
             : 'fr';
 
         $defaultVis = PlatformSettingService::get('default_post_visibility', 'public');
+        $profession = isset($data['profession']) && in_array($data['profession'], \App\Services\MedicalAiService::validProfessionSlugs(), true)
+            ? $data['profession']
+            : 'other';
+        $medSpec = ($profession === 'doctor' && !empty($data['medical_specialty']) && in_array($data['medical_specialty'], \App\Services\MedicalAiService::validSpecialtySlugs(), true))
+            ? $data['medical_specialty']
+            : ($profession === 'doctor' ? 'medecine_generale' : null);
 
         $user = User::create([
             'name' => trim($data['name']),
             'email' => mb_strtolower(trim($data['email'])),
             'password' => Hash::make($data['password']),
+            'profession' => $profession,
+            'medical_specialty' => $medSpec,
             'locale' => $locale,
             'dark_mode' => !empty($data['dark_mode']),
             'account_status' => 'active',

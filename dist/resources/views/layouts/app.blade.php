@@ -10,6 +10,7 @@
 
     <!-- Apply saved language/RTL & dark mode before first paint -->
     <script>
+        window.SETIFBOOK_IS_GUEST = {{ auth()->guest() ? 'true' : 'false' }};
         (function () {
             try {
                 var loc = localStorage.getItem('setifbook_locale') || 'ar';

@@ -44,8 +44,8 @@
                     </div>
                 </div>
 
-                <!-- Save / Report / Edit / Delete Controls -->
-                <div class="flex flex-wrap items-center gap-1.5 shrink-0">
+                <!-- Save / Report / Edit / Delete Controls (Authenticated Only) -->
+                <div v-if="$store.getters.authUser" class="flex flex-wrap items-center gap-1.5 shrink-0">
                     <button
                         @click="toggleSavePost"
                         :title="$t('save_post')"
@@ -127,17 +127,18 @@
         <div class="px-5 py-2.5 flex items-center justify-between text-xs font-bold text-slate-600 dark:text-slate-300 bg-blue-50/40 dark:bg-slate-800/50 border-t-2 border-blue-100 dark:border-slate-800">
             <span>👍 {{ $t('likes_count', { count: localPost.likes_count }) }}</span>
             <div class="flex items-center gap-3">
-                <button @click="showComments = !showComments" class="hover:text-blue-600">
+                <button v-if="$store.getters.authUser" @click="showComments = !showComments" class="hover:text-blue-600">
                     {{ $t('comments_count', { count: localPost.comments_count }) }}
                 </button>
+                <span v-else>{{ $t('comments_count', { count: localPost.comments_count }) }}</span>
                 <span v-if="localPost.shares_count > 0">
                     {{ $t('shares_count', { count: localPost.shares_count }) }}
                 </span>
             </div>
         </div>
 
-        <!-- Action Buttons -->
-        <div class="grid grid-cols-3 gap-2 p-2.5 border-t-2 border-blue-200 dark:border-slate-800 bg-white dark:bg-slate-900">
+        <!-- Action Buttons (Members Only; Guests strictly browse only!) -->
+        <div v-if="$store.getters.authUser" class="grid grid-cols-3 gap-2 p-2.5 border-t-2 border-blue-200 dark:border-slate-800 bg-white dark:bg-slate-900">
             <button
                 @click="toggleLike"
                 class="flex items-center justify-center gap-1.5 py-2 rounded-xl text-xs md:text-sm font-extrabold border-2 transition"
@@ -160,9 +161,13 @@
                 <span>{{ $t('share') }}</span>
             </button>
         </div>
+        <div v-else class="px-4 py-2 border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 flex items-center justify-between text-[11px] font-bold text-slate-500">
+            <span>👁️ {{ $store.state.locale === 'ar' ? 'التعليقات والتفاعل متاحة للأعضاء المسجلين فقط' : 'Commentaires et interactions réservés aux membres inscrits' }}</span>
+            <a href="/login" class="text-blue-600 dark:text-blue-400 font-extrabold hover:underline">{{ $store.state.locale === 'ar' ? 'دخول' : 'Connexion' }}</a>
+        </div>
 
         <!-- Share Box -->
-        <div v-if="showShareModal" class="p-4 border-t-2 border-blue-200 dark:border-slate-800 bg-blue-50/60 dark:bg-slate-800 space-y-2.5">
+        <div v-if="$store.getters.authUser && showShareModal" class="p-4 border-t-2 border-blue-200 dark:border-slate-800 bg-blue-50/60 dark:bg-slate-800 space-y-2.5">
             <p class="text-xs font-extrabold text-blue-800 dark:text-blue-300">{{ $t('share_post_title') }}</p>
             <input v-model="shareCaption" type="text" :placeholder="$t('share_placeholder')" class="sb-input py-2 text-xs">
             <div class="flex items-center justify-end gap-2">
@@ -171,9 +176,9 @@
             </div>
         </div>
 
-        <!-- Comments Thread -->
+        <!-- Comments Thread (Authenticated Members ONLY) -->
         <CommentThread
-            v-if="showComments"
+            v-if="$store.getters.authUser && showComments"
             :post-id="localPost.id"
             :comments-locked="!!localPost.comments_locked"
             @count-updated="(c) => (localPost.comments_count = c)" />

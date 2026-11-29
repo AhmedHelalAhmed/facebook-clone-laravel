@@ -35,19 +35,21 @@ class PageApiController extends Controller
 
     public function index(Request $request)
     {
-        $viewer = $request->user();
+        $viewer = $request->user('api') ?: $request->user();
         $q = trim((string) $request->query('q', ''));
-        $followedIds = PageFollower::where('user_id', $viewer->id)
-            ->pluck('page_id')->map('intval')->all();
-        $managedIds = PageAdmin::where('user_id', $viewer->id)->pluck('page_id')->all();
+        $followedIds = $viewer ? PageFollower::where('user_id', $viewer->id)
+            ->pluck('page_id')->map('intval')->all() : [];
+        $managedIds = $viewer ? PageAdmin::where('user_id', $viewer->id)->pluck('page_id')->all() : [];
 
         $query = Page::with('owner')
             ->withCount(['followers', 'posts'])
             ->where(function ($sub) use ($viewer, $managedIds) {
-                $sub->whereRaw("COALESCE(status, 'active') = 'active'")
-                    ->orWhere('owner_id', $viewer->id);
-                if (!empty($managedIds)) {
-                    $sub->orWhereIn('id', $managedIds);
+                $sub->whereRaw("COALESCE(status, 'active') = 'active'");
+                if ($viewer) {
+                    $sub->orWhere('owner_id', $viewer->id);
+                    if (!empty($managedIds)) {
+                        $sub->orWhereIn('id', $managedIds);
+                    }
                 }
             });
 
@@ -114,7 +116,7 @@ class PageApiController extends Controller
 
     public function show(Request $request, $idOrSlug)
     {
-        $viewer = $request->user();
+        $viewer = $request->user('api') ?: $request->user();
 
         $query = Page::with('owner')->withCount(['followers', 'posts']);
         $page = is_numeric($idOrSlug)
@@ -125,7 +127,7 @@ class PageApiController extends Controller
             return response()->json(['message' => 'This Page is currently unavailable.'], 403);
         }
 
-        $posts = Post::with(['user', 'page', 'group', 'sharedPost.user'])
+        $posts = Post::with(['user.userRoles.role', 'page', 'group', 'sharedPost.user.userRoles.role'])
             ->withCount(['likes', 'comments', 'shares'])
             ->where('page_id', $page->id)
             ->where('moderation_status', 'approved')
@@ -136,9 +138,9 @@ class PageApiController extends Controller
             ->get();
 
         $postIds = $posts->pluck('id')->all();
-        $likedPostIds = empty($postIds) ? [] : PostLike::where('user_id', $viewer->id)
+        $likedPostIds = (!$viewer || empty($postIds)) ? [] : PostLike::where('user_id', $viewer->id)
             ->whereIn('post_id', $postIds)->pluck('post_id')->map('intval')->all();
-        $savedPostIds = empty($postIds) ? [] : SavedPost::where('user_id', $viewer->id)
+        $savedPostIds = (!$viewer || empty($postIds)) ? [] : SavedPost::where('user_id', $viewer->id)
             ->whereIn('post_id', $postIds)->pluck('post_id')->map('intval')->all();
 
         return response()->json([

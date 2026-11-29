@@ -125,11 +125,19 @@
                         </button>
 
                         @if (Route::has('register'))
-                            <div class="pt-4 border-t border-slate-200 dark:border-slate-800 text-center">
-                                <p class="text-sm text-slate-600 dark:text-slate-400 mb-3">@{{ $t('auth_new_here') }}</p>
+                            <div class="pt-4 border-t border-slate-200 dark:border-slate-800 text-center space-y-2.5">
+                                <p class="text-sm text-slate-600 dark:text-slate-400">@{{ $t('auth_new_here') }}</p>
                                 <a href="{{ route('register') }}" class="sb-btn-outline w-full">
                                     @{{ $t('auth_create_account') }}
                                 </a>
+                                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+                                    <a href="/" class="px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-xs font-extrabold text-slate-800 dark:text-slate-100 hover:border-emerald-500 transition">
+                                        👁️ تصفح الموقع كزائر
+                                    </a>
+                                    <a href="/medical" class="px-3 py-2 rounded-xl bg-emerald-50 dark:bg-slate-800 border border-emerald-300 dark:border-slate-700 text-xs font-extrabold text-emerald-800 dark:text-emerald-300 hover:bg-emerald-100 transition">
+                                        🩺 الفضاء الطبي (للزوار)
+                                    </a>
+                                </div>
                             </div>
                         @endif
                     </form>

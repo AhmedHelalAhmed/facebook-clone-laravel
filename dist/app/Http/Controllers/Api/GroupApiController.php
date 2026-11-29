@@ -37,7 +37,7 @@ class GroupApiController extends Controller
 
     public function index(Request $request)
     {
-        $viewer = $request->user();
+        $viewer = $request->user('api') ?: $request->user();
         $q = trim((string) $request->query('q', ''));
         $query = Group::with('owner')
             ->withCount([
@@ -46,8 +46,10 @@ class GroupApiController extends Controller
                 },
             ])
             ->where(function ($sub) use ($viewer) {
-                $sub->whereRaw("COALESCE(status, 'active') = 'active'")
-                    ->orWhere('owner_id', $viewer->id);
+                $sub->whereRaw("COALESCE(status, 'active') = 'active'");
+                if ($viewer) {
+                    $sub->orWhere('owner_id', $viewer->id);
+                }
             });
 
         if ($q !== '') {
@@ -62,9 +64,9 @@ class GroupApiController extends Controller
             ->limit(60)
             ->get();
 
-        $memberships = GroupMember::where('user_id', $viewer->id)
+        $memberships = $viewer ? GroupMember::where('user_id', $viewer->id)
             ->get()
-            ->keyBy('group_id');
+            ->keyBy('group_id') : collect([]);
 
         return response()->json([
             'groups' => $groups->map(function (Group $g) use ($viewer, $memberships) {
@@ -124,7 +126,7 @@ class GroupApiController extends Controller
 
     public function show(Request $request, $idOrSlug)
     {
-        $viewer = $request->user();
+        $viewer = $request->user('api') ?: $request->user();
         $query = Group::with('owner')->withCount([
             'members as approved_members_count' => function ($q) {
                 $q->where('status', 'approved');
@@ -139,18 +141,18 @@ class GroupApiController extends Controller
             return response()->json(['message' => 'This Group is currently disabled.'], 403);
         }
 
-        $membership = GroupMember::where('group_id', $group->id)
+        $membership = $viewer ? GroupMember::where('group_id', $group->id)
             ->where('user_id', $viewer->id)
-            ->first();
+            ->first() : null;
 
         $serializedGroup = SocialSerializer::group($group, $viewer, $membership);
-        $canViewPosts = ($group->privacy === 'public') || ($serializedGroup['membership_status'] === 'approved') || $viewer->isPlatformModerator();
+        $canViewPosts = ($group->privacy === 'public') || ($serializedGroup['membership_status'] === 'approved') || ($viewer && $viewer->isPlatformModerator());
 
         $posts = collect([]);
         $likedPostIds = [];
         $savedPostIds = [];
         if ($canViewPosts) {
-            $posts = Post::with(['user', 'page', 'group', 'sharedPost.user'])
+            $posts = Post::with(['user.userRoles.role', 'page', 'group', 'sharedPost.user.userRoles.role'])
                 ->withCount(['likes', 'comments', 'shares'])
                 ->where('group_id', $group->id)
                 ->where('moderation_status', 'approved')
@@ -161,9 +163,9 @@ class GroupApiController extends Controller
                 ->get();
 
             $postIds = $posts->pluck('id')->all();
-            $likedPostIds = empty($postIds) ? [] : PostLike::where('user_id', $viewer->id)
+            $likedPostIds = (!$viewer || empty($postIds)) ? [] : PostLike::where('user_id', $viewer->id)
                 ->whereIn('post_id', $postIds)->pluck('post_id')->map('intval')->all();
-            $savedPostIds = empty($postIds) ? [] : SavedPost::where('user_id', $viewer->id)
+            $savedPostIds = (!$viewer || empty($postIds)) ? [] : SavedPost::where('user_id', $viewer->id)
                 ->whereIn('post_id', $postIds)->pluck('post_id')->map('intval')->all();
         }
 

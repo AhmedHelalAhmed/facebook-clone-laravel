@@ -133,8 +133,10 @@ public class Ui {
         b.setTypeface(Typeface.DEFAULT_BOLD);
         b.setBackground(roundedShape(EMERALD, EMERALD_DARK, dp(ctx, 1), dp(ctx, 12)));
         b.setPadding(dp(ctx, 12), dp(ctx, 8), dp(ctx, 12), dp(ctx, 8));
-        b.setMinHeight(dp(ctx, 38));
-        b.setMinimumHeight(dp(ctx, 38));
+        b.setMinWidth(0);
+        b.setMinimumWidth(0);
+        b.setMinHeight(dp(ctx, 36));
+        b.setMinimumHeight(dp(ctx, 36));
         return b;
     }
 
@@ -154,8 +156,10 @@ public class Ui {
         int fill = ApiClient.isDark(ctx) ? 0xFF19283B : EMERALD_SOFT;
         b.setBackground(roundedShape(fill, border(ctx), dp(ctx, 1), dp(ctx, 12)));
         b.setPadding(dp(ctx, 10), dp(ctx, 7), dp(ctx, 10), dp(ctx, 7));
-        b.setMinHeight(dp(ctx, 36));
-        b.setMinimumHeight(dp(ctx, 36));
+        b.setMinWidth(0);
+        b.setMinimumWidth(0);
+        b.setMinHeight(dp(ctx, 34));
+        b.setMinimumHeight(dp(ctx, 34));
         return b;
     }
 
@@ -167,10 +171,108 @@ public class Ui {
         b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
         b.setTypeface(Typeface.DEFAULT_BOLD);
         b.setBackground(roundedShape(CRIMSON, 0xFF9F1239, dp(ctx, 1), dp(ctx, 11)));
-        b.setPadding(dp(ctx, 12), dp(ctx, 7), dp(ctx, 12), dp(ctx, 7));
-        b.setMinHeight(dp(ctx, 36));
-        b.setMinimumHeight(dp(ctx, 36));
+        b.setPadding(dp(ctx, 11), dp(ctx, 7), dp(ctx, 11), dp(ctx, 7));
+        b.setMinWidth(0);
+        b.setMinimumWidth(0);
+        b.setMinHeight(dp(ctx, 34));
+        b.setMinimumHeight(dp(ctx, 34));
         return b;
+    }
+
+    public static Button topActionChip(Context ctx, String label, boolean goldAccent) {
+        Button b = new Button(ctx);
+        b.setAllCaps(false);
+        b.setSingleLine(true);
+        b.setText(label);
+        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        b.setTypeface(Typeface.DEFAULT_BOLD);
+        b.setMinWidth(0);
+        b.setMinimumWidth(0);
+        b.setMinHeight(dp(ctx, 32));
+        b.setMinimumHeight(dp(ctx, 32));
+        b.setPadding(dp(ctx, 9), dp(ctx, 4), dp(ctx, 9), dp(ctx, 4));
+        if (goldAccent) {
+            b.setTextColor(0xFFFFFFFF);
+            b.setBackground(roundedShape(GOLD, GOLD_DARK, dp(ctx, 1), dp(ctx, 10)));
+        } else {
+            b.setTextColor(ApiClient.isDark(ctx) ? 0xFFE2E8F0 : EMERALD);
+            int fill = ApiClient.isDark(ctx) ? 0xFF1E293B : 0xFFF1F5F9;
+            b.setBackground(roundedShape(fill, border(ctx), dp(ctx, 1), dp(ctx, 10)));
+        }
+        return b;
+    }
+
+    public static LinearLayout cleanTopBar(Context ctx, String brandText, final Runnable onBack, View[] trailingViews, ImageView leadingIcon) {
+        return cleanTopBarFull(ctx, brandText, onBack, trailingViews, leadingIcon, null);
+    }
+
+    public static LinearLayout cleanTopBar(Context ctx, String brandText, final Runnable onBack, View[] trailingViews, TextView[] outTitleRef) {
+        return cleanTopBarFull(ctx, brandText, onBack, trailingViews, null, outTitleRef);
+    }
+
+    public static LinearLayout cleanTopBarFull(Context ctx, String brandText, final Runnable onBack, View[] trailingViews, ImageView leadingIcon, TextView[] outTitleRef) {
+        LinearLayout wrap = new LinearLayout(ctx);
+        wrap.setOrientation(LinearLayout.VERTICAL);
+        wrap.setBackgroundColor(bgCard(ctx));
+
+        LinearLayout bar = new LinearLayout(ctx);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setPadding(dp(ctx, 10), dp(ctx, 7), dp(ctx, 10), dp(ctx, 7));
+
+        if (onBack != null) {
+            Button backBtn = topActionChip(ctx, Lang.isRtl(ctx) ? "→" : "←", false);
+            LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            blp.setMarginEnd(dp(ctx, 6));
+            backBtn.setLayoutParams(blp);
+            backBtn.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    onBack.run();
+                }
+            });
+            bar.addView(backBtn);
+        }
+
+        if (leadingIcon != null) {
+            int sz = dp(ctx, 26);
+            LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(sz, sz);
+            ilp.setMarginEnd(dp(ctx, 6));
+            leadingIcon.setLayoutParams(ilp);
+            bar.addView(leadingIcon);
+        }
+
+        TextView tvBrand = new TextView(ctx);
+        tvBrand.setText(brandText);
+        tvBrand.setSingleLine(true);
+        tvBrand.setMaxLines(1);
+        tvBrand.setEllipsize(TextUtils.TruncateAt.END);
+        tvBrand.setTextColor(ApiClient.isDark(ctx) ? 0xFF34D399 : EMERALD);
+        tvBrand.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f);
+        tvBrand.setTypeface(Typeface.DEFAULT_BOLD);
+        tvBrand.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        bar.addView(tvBrand);
+        if (outTitleRef != null && outTitleRef.length > 0) {
+            outTitleRef[0] = tvBrand;
+        }
+
+        if (trailingViews != null) {
+            for (int i = 0; i < trailingViews.length; i++) {
+                View v = trailingViews[i];
+                if (v == null) continue;
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                lp.setMarginStart(dp(ctx, 5));
+                v.setLayoutParams(lp);
+                bar.addView(v);
+            }
+        }
+
+        wrap.addView(bar);
+        View line = new View(ctx);
+        line.setBackgroundColor(border(ctx));
+        line.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(ctx, 1)));
+        wrap.addView(line);
+        return wrap;
     }
 
     public static View errorRetryCard(Context ctx, String msg, final Runnable onRetry) {
@@ -249,8 +351,11 @@ public class Ui {
         metaCol.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         String headLabel = displayName;
+        if (author != null && author.optBoolean("is_doctor", false) && page == null) {
+            headLabel = "🩺 Dr. " + displayName;
+        }
         if (group != null) {
-            headLabel = displayName + "  ▸  🏛️ " + group.optString("name", "");
+            headLabel = headLabel + "  ▸  🏛️ " + group.optString("name", "");
         } else if (page != null) {
             headLabel = "🚩 " + displayName;
         }
@@ -277,18 +382,19 @@ public class Ui {
         avatar.setOnClickListener(openOwner);
         tvAuthor.setOnClickListener(openOwner);
 
-        TextView moreBtn = title(ctx, "⋯", 18f);
-        moreBtn.setPadding(dp(ctx, 10), dp(ctx, 4), dp(ctx, 10), dp(ctx, 4));
-        moreBtn.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                showPostMenu(ctx, post, onRefreshNeeded);
-            }
-        });
-
         header.addView(avatar);
         header.addView(metaCol);
-        header.addView(moreBtn);
+        if (ApiClient.isLoggedIn(ctx)) {
+            TextView moreBtn = title(ctx, "⋯", 18f);
+            moreBtn.setPadding(dp(ctx, 10), dp(ctx, 4), dp(ctx, 10), dp(ctx, 4));
+            moreBtn.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    showPostMenu(ctx, post, onRefreshNeeded);
+                }
+            });
+            header.addView(moreBtn);
+        }
         card.addView(header);
 
         String body = post.optString("body", "");
@@ -359,6 +465,31 @@ public class Ui {
         dlp.bottomMargin = dp(ctx, 8);
         div.setLayoutParams(dlp);
         card.addView(div);
+
+        if (!ApiClient.isLoggedIn(ctx)) {
+            LinearLayout guestBar = new LinearLayout(ctx);
+            guestBar.setOrientation(LinearLayout.HORIZONTAL);
+            guestBar.setGravity(Gravity.CENTER_VERTICAL);
+            TextView gNote = sub(ctx, Lang.t(ctx,
+                "👁️ وضع التصفح للزوار — التعليقات والتفاعل للأعضاء المسجلين",
+                "👁️ Mode visiteur — Commentaires réservés aux membres",
+                "👁️ Guest mode — Comments reserved for members"), 11.5f);
+            gNote.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            guestBar.addView(gNote);
+
+            Button loginChip = topActionChip(ctx, Lang.t(ctx, "🔑 دخول", "🔑 Connexion", "🔑 Login"), false);
+            loginChip.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    Intent ai = new Intent(ctx, AuthActivity.class);
+                    ai.putExtra("force_auth", true);
+                    ctx.startActivity(ai);
+                }
+            });
+            guestBar.addView(loginChip);
+            card.addView(guestBar);
+            return card;
+        }
 
         LinearLayout actions = new LinearLayout(ctx);
         actions.setOrientation(LinearLayout.HORIZONTAL);

@@ -729,7 +729,7 @@ class SuperAdminApiController extends Controller
 
     public function updateUserStatus(Request $request, $userId)
     {
-        $status = (string) $request->input('status', 'active');
+        $status = (string) $request->input('status', $request->input('account_status', 'active'));
         $map = [
             'active' => 'activate',
             'suspended' => 'suspend',

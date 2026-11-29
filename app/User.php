@@ -17,6 +17,8 @@ class User extends Authenticatable
         'bio',
         'location',
         'website',
+        'profession',
+        'medical_specialty',
         'avatar',
         'cover',
         'locale',
@@ -229,15 +231,26 @@ class User extends Authenticatable
         return in_array('super_admin', $roles, true) || in_array('platform_moderator', $roles, true);
     }
 
+    public function isDoctor(): bool
+    {
+        return ($this->profession ?: 'other') === 'doctor';
+    }
+
     public function toSummaryArray(): array
     {
         $roles = $this->platformRoles();
+        $profSlug = $this->profession ?: 'other';
+        $profMeta = \App\Services\MedicalAiService::professionMeta($profSlug);
         return [
             'id' => (int) $this->id,
             'name' => $this->name,
             'bio' => $this->bio,
             'location' => $this->location,
             'website' => $this->website,
+            'profession' => $profSlug,
+            'profession_meta' => $profMeta,
+            'medical_specialty' => $this->medical_specialty,
+            'is_doctor' => $this->isDoctor(),
             'avatar' => $this->avatar,
             'cover' => $this->cover,
             'locale' => $this->locale ?: 'fr',

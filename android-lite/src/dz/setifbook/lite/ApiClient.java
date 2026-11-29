@@ -104,8 +104,25 @@ public class ApiClient {
         return prefs(ctx).getString("auth_token", "");
     }
 
+    public static boolean isLoggedIn(Context ctx) {
+        return getToken(ctx).length() > 0;
+    }
+
+    public static boolean isGuest(Context ctx) {
+        return !isLoggedIn(ctx) && prefs(ctx).getBoolean("guest_mode", false);
+    }
+
+    public static void enterGuestMode(Context ctx) {
+        prefs(ctx).edit()
+            .remove("auth_token")
+            .remove("user_json")
+            .putBoolean("guest_mode", true)
+            .apply();
+    }
+
     public static void saveSession(Context ctx, String token, JSONObject user) {
         SharedPreferences.Editor ed = prefs(ctx).edit();
+        ed.putBoolean("guest_mode", false);
         if (token != null) ed.putString("auth_token", token);
         if (user != null) {
             ed.putString("user_json", user.toString());

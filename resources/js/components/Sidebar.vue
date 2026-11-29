@@ -45,9 +45,18 @@
                 </router-link>
 
                 <router-link
+                    v-if="authUser"
                     to="/dashboard"
                     class="flex items-center justify-between px-3.5 py-2.5 rounded-xl font-extrabold text-xs bg-blue-50 dark:bg-slate-800 text-blue-800 dark:text-blue-200 border border-blue-200 dark:border-slate-700 hover:border-blue-500 transition">
                     <span>⚙️ {{ $t('nav_my_dashboard') }}</span>
+                    <span>→</span>
+                </router-link>
+
+                <!-- Prominent Medical Portal Link (Open to Guests & Doctors) -->
+                <router-link
+                    to="/medical"
+                    class="flex items-center justify-between px-3.5 py-2.5 rounded-xl font-extrabold text-xs bg-emerald-700 text-white border border-emerald-800 hover:bg-emerald-800 shadow-sm transition">
+                    <span>🩺 {{ locale === 'ar' ? 'الفضاء الطبي (Portail Médical)' : 'Portail Médical IA' }}</span>
                     <span>→</span>
                 </router-link>
 
@@ -183,14 +192,19 @@ export default {
             return 'setifbook://connect?url=' + encodeURIComponent(origin);
         },
         menuItems() {
-            return [
+            const base = [
                 { to: '/', label: 'nav_home', exact: true, badge: 0 },
                 { to: '/pages', label: 'nav_pages', exact: false, badge: 0 },
                 { to: '/groups', label: 'nav_groups', exact: false, badge: 0 },
-                { to: '/friends', label: 'nav_friends', exact: false, badge: this.counts.pending_friend_requests },
-                { to: '/messages', label: 'nav_messages', exact: false, badge: this.counts.unread_messages },
-                { to: '/notifications', label: 'nav_notifications', exact: true, badge: this.counts.unread_notifications },
             ];
+            if (this.authUser) {
+                base.push(
+                    { to: '/friends', label: 'nav_friends', exact: false, badge: this.counts.pending_friend_requests },
+                    { to: '/messages', label: 'nav_messages', exact: false, badge: this.counts.unread_messages },
+                    { to: '/notifications', label: 'nav_notifications', exact: true, badge: this.counts.unread_notifications }
+                );
+            }
+            return base;
         },
     },
     methods: {
