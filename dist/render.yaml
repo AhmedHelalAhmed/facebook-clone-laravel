@@ -1,0 +1,31 @@
+services:
+  - type: web
+    name: setifbook
+    runtime: docker
+    rootDir: dist
+    plan: free
+    envVars:
+      - key: APP_NAME
+        value: "SETIFBOOK"
+      - key: APP_ENV
+        value: production
+      - key: APP_DEBUG
+        value: "false"
+      - key: LOG_CHANNEL
+        value: stderr
+      - key: APP_KEY
+        generateValue: true
+      - key: DB_CONNECTION
+        value: pgsql
+      - key: DB_HOST
+        value: pg-23769641-setif1987-989b.e.aivencloud.com
+      - key: DB_PORT
+        value: "21505"
+      - key: DB_DATABASE
+        value: defaultdb
+      - key: DB_USERNAME
+        value: avnadmin
+      - key: DB_SSLMODE
+        value: require
+      - key: DB_PASSWORD
+        sync: false

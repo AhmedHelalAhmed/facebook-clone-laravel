@@ -4,6 +4,8 @@ namespace App\Http\Controllers\Auth;
 
 use App\Http\Controllers\Controller;
 use App\Providers\RouteServiceProvider;
+use App\Services\PlatformSettingService;
+use App\Services\RbacService;
 use App\User;
 use Illuminate\Foundation\Auth\RegistersUsers;
 use Illuminate\Support\Facades\Hash;
@@ -11,63 +13,79 @@ use Illuminate\Support\Facades\Validator;
 
 class RegisterController extends Controller
 {
-    /*
-    |--------------------------------------------------------------------------
-    | Register Controller
-    |--------------------------------------------------------------------------
-    |
-    | This controller handles the registration of new users as well as their
-    | validation and creation. By default this controller uses a trait to
-    | provide this functionality without requiring any additional code.
-    |
-    */
-
     use RegistersUsers;
 
-    /**
-     * Where to redirect users after registration.
-     *
-     * @var string
-     */
     protected $redirectTo = RouteServiceProvider::HOME;
 
-    /**
-     * Create a new controller instance.
-     *
-     * @return void
-     */
     public function __construct()
     {
         $this->middleware('guest');
     }
 
-    /**
-     * Get a validator for an incoming registration request.
-     *
-     * @param  array  $data
-     * @return \Illuminate\Contracts\Validation\Validator
-     */
     protected function validator(array $data)
     {
+        if (isset($data['email']) && is_string($data['email'])) {
+            $data['email'] = mb_strtolower(trim($data['email']));
+        }
+
         return Validator::make($data, [
-            'name' => ['required', 'string', 'max:255'],
-            'email' => ['required', 'string', 'email', 'max:255', 'unique:users'],
+            'name' => [
+                'required',
+                'string',
+                'max:255',
+                function ($attribute, $value, $fail) {
+                    if (!PlatformSettingService::getBool('registration_enabled', true)) {
+                        $fail('Les nouvelles inscriptions sont temporairement désactivées par l’administration.');
+                    }
+                },
+            ],
+            'email' => [
+                'required',
+                'string',
+                'email',
+                'max:255',
+                function ($attribute, $value, $fail) {
+                    $exists = User::whereRaw('LOWER(email) = ?', [mb_strtolower(trim((string) $value))])->exists();
+                    if ($exists) {
+                        $fail(trans('validation.unique', ['attribute' => $attribute]));
+                    }
+                },
+            ],
             'password' => ['required', 'string', 'min:8', 'confirmed'],
+            'profession' => ['nullable', 'string', 'in:' . implode(',', \App\Services\MedicalAiService::validProfessionSlugs())],
+            'medical_specialty' => ['nullable', 'string', 'max:80'],
         ]);
     }
 
-    /**
-     * Create a new user instance after a valid registration.
-     *
-     * @param  array  $data
-     * @return \App\User
-     */
     protected function create(array $data)
     {
-        return User::create([
-            'name' => $data['name'],
-            'email' => $data['email'],
+        $locale = isset($data['locale']) && in_array($data['locale'], ['fr', 'ar', 'en'], true)
+            ? $data['locale']
+            : 'fr';
+
+        $defaultVis = PlatformSettingService::get('default_post_visibility', 'public');
+        $profession = isset($data['profession']) && in_array($data['profession'], \App\Services\MedicalAiService::validProfessionSlugs(), true)
+            ? $data['profession']
+            : 'other';
+        $medSpec = ($profession === 'doctor' && !empty($data['medical_specialty']) && in_array($data['medical_specialty'], \App\Services\MedicalAiService::validSpecialtySlugs(), true))
+            ? $data['medical_specialty']
+            : ($profession === 'doctor' ? 'medecine_generale' : null);
+
+        $user = User::create([
+            'name' => trim($data['name']),
+            'email' => mb_strtolower(trim($data['email'])),
             'password' => Hash::make($data['password']),
+            'profession' => $profession,
+            'medical_specialty' => $medSpec,
+            'locale' => $locale,
+            'dark_mode' => !empty($data['dark_mode']),
+            'account_status' => 'active',
+            'default_post_visibility' => in_array($defaultVis, ['public', 'friends'], true) ? $defaultVis : 'public',
+            'last_seen_at' => now(),
         ]);
+
+        RbacService::ensureUserDefaultRole($user);
+
+        return $user;
     }
 }

@@ -30,4 +30,10 @@ return [
         'region' => env('AWS_DEFAULT_REGION', 'us-east-1'),
     ],
 
+    'openrouter' => [
+        'key' => env('OPENROUTER_API_KEY', env('OPENROUTER_KEY', env('AI_API_KEY'))),
+        'model' => env('OPENROUTER_MODEL', 'openrouter/free'),
+        'endpoint' => env('OPENROUTER_ENDPOINT', 'https://openrouter.ai/api/v1/chat/completions'),
+    ],
+
 ];

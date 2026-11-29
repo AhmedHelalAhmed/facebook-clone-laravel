@@ -1,50 +1,24 @@
-FROM php:8.0.2-apache
+FROM composer:2 AS composer_bin
+FROM php:8.0-apache
 
-RUN apt-get update -yqq && \
-    apt-get install -y apt-utils zip unzip && \
-    apt-get install -y nano && \
-    apt-get install -y git && \
-    apt-get install -y npm && \
-    apt-get install -y libzip-dev && \
-    a2enmod rewrite && \
-    docker-php-ext-install mysqli pdo pdo_mysql && \
-    docker-php-ext-configure zip && \
-    docker-php-ext-install zip && \
-    rm -rf /var/lib/apt/lists/*
+COPY --from=ghcr.io/mlocati/php-extension-installer:2.13.4 /usr/bin/install-php-extensions /usr/local/bin/
+COPY --from=composer_bin /usr/bin/composer /usr/bin/composer
 
-
-# Installation of NVM, NPM and packages
-RUN mkdir /usr/local/nvm
-ENV NVM_DIR /usr/local/nvm
-ENV NODE_VERSION 16.13.0
-ENV NVM_INSTALL_PATH $NVM_DIR/versions/node/v$NODE_VERSION
-RUN rm /bin/sh && ln -s /bin/bash /bin/sh
-RUN curl --silent -o- https://raw.githubusercontent.com/creationix/nvm/v0.33.11/install.sh | bash
-RUN source $NVM_DIR/nvm.sh \
-    && nvm install $NODE_VERSION \
-    && nvm alias default $NODE_VERSION \
-    && nvm use default
-ENV NODE_PATH $NVM_INSTALL_PATH/lib/node_modules
-ENV PATH $NVM_INSTALL_PATH/bin:$PATH
-RUN npm -v
-RUN node -v
-
-
-
-RUN php -r "readfile('http://getcomposer.org/installer');" | php -- --install-dir=/usr/bin/ --filename=composer
-
-COPY default.conf /etc/apache2/sites-enabled/000-default.conf
-
-ARG user
-ARG uid
-RUN useradd -u $uid $user
-RUN mkdir /home/$user/
-RUN chown -R $user:$user /var/www/html
-RUN chown -R $user:$user /home/$user/
-USER $user
+RUN install-php-extensions mysqli pdo_mysql pgsql pdo_pgsql zip opcache && \
+    a2enmod rewrite headers deflate && \
+    printf "upload_max_filesize=32M\npost_max_size=36M\nmemory_limit=256M\nopcache.enable=1\nopcache.memory_consumption=128\nopcache.interned_strings_buffer=16\nopcache.max_accelerated_files=10000\nopcache.validate_timestamps=0\nrealpath_cache_size=4096K\nrealpath_cache_ttl=600\n" > /usr/local/etc/php/conf.d/setifbook-performance.ini
 
 WORKDIR /var/www/app
 
-CMD ["/usr/sbin/apache2ctl", "-D", "FOREGROUND"]
+COPY default.conf /etc/apache2/sites-enabled/000-default.conf
+COPY dist/ /var/www/app/
+COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
+
+RUN chmod +x /usr/local/bin/docker-entrypoint.sh /var/www/app/artisan && \
+    mkdir -p storage/app/public storage/framework/cache/data storage/framework/sessions storage/framework/testing storage/framework/views storage/logs bootstrap/cache database && \
+    php artisan package:discover --ansi && \
+    chown -R www-data:www-data /var/www/app/storage /var/www/app/bootstrap/cache /var/www/app/database
 
 EXPOSE 80
+
+ENTRYPOINT ["/usr/local/bin/docker-entrypoint.sh"]
