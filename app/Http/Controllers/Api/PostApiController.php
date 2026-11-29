@@ -109,7 +109,7 @@ class PostApiController extends Controller
             ->pluck('id')
             ->all();
 
-        $query = Post::with(['user', 'page', 'group', 'sharedPost.user', 'sharedPost.page', 'sharedPost.group'])
+        $query = Post::with(['user.userRoles.role', 'page', 'group', 'sharedPost.user.userRoles.role', 'sharedPost.page', 'sharedPost.group'])
             ->withCount(['likes', 'comments', 'shares'])
             ->where('moderation_status', 'approved');
 
@@ -157,6 +157,39 @@ class PostApiController extends Controller
         return response()->json([
             'posts' => $posts->map(function (Post $p) use ($viewer, $likedPostIds, $savedPostIds) {
                 return SocialSerializer::post($p, $viewer, $likedPostIds, $savedPostIds);
+            })->values(),
+        ]);
+    }
+
+    public function savedPosts(Request $request)
+    {
+        $viewer = $request->user();
+        $savedIds = SavedPost::where('user_id', $viewer->id)
+            ->orderBy('created_at', 'desc')
+            ->pluck('post_id')
+            ->map('intval')
+            ->all();
+
+        if (empty($savedIds)) {
+            return response()->json(['posts' => []]);
+        }
+
+        $posts = Post::with(['user.userRoles.role', 'page', 'group', 'sharedPost.user.userRoles.role', 'sharedPost.page', 'sharedPost.group'])
+            ->withCount(['likes', 'comments', 'shares'])
+            ->whereIn('id', $savedIds)
+            ->where('moderation_status', 'approved')
+            ->orderBy('created_at', 'desc')
+            ->get();
+
+        $likedPostIds = PostLike::where('user_id', $viewer->id)
+            ->whereIn('post_id', $savedIds)
+            ->pluck('post_id')
+            ->map('intval')
+            ->all();
+
+        return response()->json([
+            'posts' => $posts->map(function (Post $p) use ($viewer, $likedPostIds, $savedIds) {
+                return SocialSerializer::post($p, $viewer, $likedPostIds, $savedIds);
             })->values(),
         ]);
     }

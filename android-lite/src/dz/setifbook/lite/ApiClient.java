@@ -1,5 +1,6 @@
 package dz.setifbook.lite;
 
+import android.app.Activity;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
@@ -36,16 +37,16 @@ import java.util.concurrent.Executors;
 
 public class ApiClient {
     public static final String PREFS_NAME = "setifbook_native_v2";
-    public static final String DEFAULT_SERVER = "https://setifbook.onrender.com";
+    public static final String DEFAULT_SERVER = "https://algeriabook.onrender.com";
     public static final String[] CANDIDATE_SERVERS = new String[]{
-        "https://setifbook.onrender.com",
-        "https://facebook-clone-laravel.onrender.com",
-        "https://setifbook-dz.onrender.com"
+        "https://algeriabook.onrender.com"
     };
 
-    private static final ExecutorService EXECUTOR = Executors.newFixedThreadPool(4);
+    // Dedicated pools so image loading NEVER delays JSON API or Messenger requests
+    private static final ExecutorService API_EXECUTOR = Executors.newFixedThreadPool(4);
+    private static final ExecutorService IMAGE_EXECUTOR = Executors.newFixedThreadPool(3);
     private static final Handler MAIN_HANDLER = new Handler(Looper.getMainLooper());
-    private static final LruCache<String, Bitmap> BITMAP_CACHE = new LruCache<String, Bitmap>(48) {
+    private static final LruCache<String, Bitmap> BITMAP_CACHE = new LruCache<String, Bitmap>(64) {
         @Override
         protected int sizeOf(String key, Bitmap value) {
             return 1;
@@ -75,11 +76,21 @@ public class ApiClient {
     }
 
     public static String getServerUrl(Context ctx) {
-        String saved = prefs(ctx).getString("server_url", "");
-        if (saved != null && saved.length() > 0) {
-            return saved;
+        SharedPreferences p = prefs(ctx);
+        boolean activated = p.getBoolean("algeriabook_url_activated_v21", false);
+        String saved = p.getString("server_url", "");
+        if (!activated || saved == null || saved.length() == 0
+                || "https://setifbook.onrender.com".equalsIgnoreCase(saved)
+                || "https://facebook-clone-laravel.onrender.com".equalsIgnoreCase(saved)
+                || "https://facebook-clone-laravel-web.onrender.com".equalsIgnoreCase(saved)
+                || "https://setifbook-dz.onrender.com".equalsIgnoreCase(saved)) {
+            p.edit()
+                .putString("server_url", DEFAULT_SERVER)
+                .putBoolean("algeriabook_url_activated_v21", true)
+                .apply();
+            return DEFAULT_SERVER;
         }
-        return DEFAULT_SERVER;
+        return saved;
     }
 
     public static void setServerUrl(Context ctx, String url) {
@@ -96,7 +107,13 @@ public class ApiClient {
     public static void saveSession(Context ctx, String token, JSONObject user) {
         SharedPreferences.Editor ed = prefs(ctx).edit();
         if (token != null) ed.putString("auth_token", token);
-        if (user != null) ed.putString("user_json", user.toString());
+        if (user != null) {
+            ed.putString("user_json", user.toString());
+            String loc = user.optString("locale", "");
+            if ("ar".equals(loc) || "fr".equals(loc) || "en".equals(loc)) {
+                ed.putString("app_locale", loc);
+            }
+        }
         ed.apply();
     }
 
@@ -120,6 +137,24 @@ public class ApiClient {
         prefs(ctx).edit().remove("auth_token").remove("user_json").apply();
     }
 
+    public static void handleUnauthorized(Context ctx) {
+        if (ctx == null) return;
+        boolean hadToken = getToken(ctx).length() > 0;
+        clearSession(ctx);
+        if (hadToken && !(ctx instanceof AuthActivity)) {
+            Ui.toast(ctx, Lang.t(ctx,
+                "انتهت الجلسة، يرجى تسجيل الدخول مجدداً.",
+                "Session expirée, veuillez vous reconnecter.",
+                "Session expired, please sign in again."));
+            Intent i = new Intent(ctx, AuthActivity.class);
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
+            ctx.startActivity(i);
+            if (ctx instanceof Activity) {
+                ((Activity) ctx).finish();
+            }
+        }
+    }
+
     public static boolean isDark(Context ctx) {
         return prefs(ctx).getBoolean("dark_mode", false);
     }
@@ -129,36 +164,25 @@ public class ApiClient {
     }
 
     public static void autoDiscoverServer(final Context ctx, final Runnable onFound) {
-        if (prefs(ctx).getString("server_url", "").length() > 0) {
-            return;
+        // Ensure https://algeriabook.onrender.com is immediately active and warm up the server connection
+        final String activeUrl = getServerUrl(ctx);
+        if (onFound != null) {
+            MAIN_HANDLER.post(onFound);
         }
-        EXECUTOR.execute(new Runnable() {
+        API_EXECUTOR.execute(new Runnable() {
             @Override
             public void run() {
-                for (int i = 0; i < CANDIDATE_SERVERS.length; i++) {
-                    final String candidate = CANDIDATE_SERVERS[i];
-                    HttpURLConnection conn = null;
-                    try {
-                        URL u = new URL(candidate + "/api/ping-lite");
-                        conn = (HttpURLConnection) u.openConnection();
-                        conn.setConnectTimeout(4000);
-                        conn.setReadTimeout(4000);
-                        conn.setRequestProperty("Accept", "application/json");
-                        if (conn.getResponseCode() == 200) {
-                            String txt = readStream(conn.getInputStream());
-                            JSONObject j = new JSONObject(txt);
-                            if ("SETIFBOOK".equals(j.optString("app"))) {
-                                setServerUrl(ctx, candidate);
-                                if (onFound != null) {
-                                    MAIN_HANDLER.post(onFound);
-                                }
-                                return;
-                            }
-                        }
-                    } catch (Exception ignored) {
-                    } finally {
-                        if (conn != null) conn.disconnect();
-                    }
+                HttpURLConnection conn = null;
+                try {
+                    URL u = new URL(activeUrl + "/api/ping-lite");
+                    conn = (HttpURLConnection) u.openConnection();
+                    conn.setConnectTimeout(10000);
+                    conn.setReadTimeout(10000);
+                    conn.setRequestProperty("Accept", "application/json");
+                    conn.getResponseCode();
+                } catch (Exception ignored) {
+                } finally {
+                    if (conn != null) conn.disconnect();
                 }
             }
         });
@@ -183,82 +207,113 @@ public class ApiClient {
     public static void request(final Context ctx, final String method, final String path, final JSONObject body, final Callback cb) {
         final String base = getServerUrl(ctx);
         final String token = getToken(ctx);
+        final String locale = Lang.get(ctx);
 
-        EXECUTOR.execute(new Runnable() {
+        API_EXECUTOR.execute(new Runnable() {
             @Override
             public void run() {
-                HttpURLConnection conn = null;
-                try {
-                    String fullUrl = path.startsWith("http") ? path : (base + path);
-                    URL url = new URL(fullUrl);
-                    conn = (HttpURLConnection) url.openConnection();
-                    conn.setRequestMethod(method);
-                    conn.setConnectTimeout(15000);
-                    conn.setReadTimeout(25000);
-                    conn.setRequestProperty("Accept", "application/json");
-                    conn.setRequestProperty("User-Agent", "SETIFBOOK-Native-Android/2.0");
-                    if (token != null && token.length() > 0) {
-                        conn.setRequestProperty("Authorization", "Bearer " + token);
-                    }
-
-                    if (body != null && ("POST".equals(method) || "PUT".equals(method))) {
-                        conn.setDoOutput(true);
-                        conn.setRequestProperty("Content-Type", "application/json; charset=UTF-8");
-                        byte[] payload = body.toString().getBytes("UTF-8");
-                        OutputStream os = conn.getOutputStream();
-                        os.write(payload);
-                        os.flush();
-                        os.close();
-                    }
-
-                    final int code = conn.getResponseCode();
-                    InputStream is = (code >= 200 && code < 400) ? conn.getInputStream() : conn.getErrorStream();
-                    String raw = is != null ? readStream(is) : "{}";
-                    JSONObject parsed;
+                int maxAttempts = "GET".equals(method) ? 2 : 1;
+                for (int attempt = 1; attempt <= maxAttempts; attempt++) {
+                    HttpURLConnection conn = null;
                     try {
-                        parsed = (raw != null && raw.trim().startsWith("{")) ? new JSONObject(raw) : new JSONObject();
-                    } catch (Exception pe) {
-                        parsed = new JSONObject();
-                    }
+                        String fullUrl = path.startsWith("http") ? path : (base + path);
+                        URL url = new URL(fullUrl);
+                        conn = (HttpURLConnection) url.openConnection();
+                        conn.setRequestMethod(method);
+                        conn.setConnectTimeout(10000);
+                        conn.setReadTimeout(18000);
+                        conn.setRequestProperty("Accept", "application/json");
+                        conn.setRequestProperty("X-Locale", locale);
+                        conn.setRequestProperty("User-Agent", "SETIFBOOK-Native-Android/2.1");
+                        if (token != null && token.length() > 0) {
+                            String bearer = "Bearer " + token;
+                            conn.setRequestProperty("Authorization", bearer);
+                            conn.setRequestProperty("X-Authorization", bearer);
+                        }
 
-                    final JSONObject finalJson = parsed;
-                    if (code >= 200 && code < 300) {
-                        if (cb != null) {
-                            MAIN_HANDLER.post(new Runnable() {
-                                @Override
-                                public void run() {
-                                    cb.onSuccess(code, finalJson);
-                                }
-                            });
+                        if (body != null && ("POST".equals(method) || "PUT".equals(method))) {
+                            conn.setDoOutput(true);
+                            conn.setRequestProperty("Content-Type", "application/json; charset=UTF-8");
+                            byte[] payload = body.toString().getBytes("UTF-8");
+                            OutputStream os = conn.getOutputStream();
+                            os.write(payload);
+                            os.flush();
+                            os.close();
                         }
-                    } else {
-                        final String errMsg = extractErrorMessage(code, finalJson);
-                        if (cb != null) {
-                            MAIN_HANDLER.post(new Runnable() {
-                                @Override
-                                public void run() {
-                                    cb.onError(code, errMsg);
-                                }
-                            });
+
+                        final int code = conn.getResponseCode();
+                        InputStream is = (code >= 200 && code < 400) ? conn.getInputStream() : conn.getErrorStream();
+                        String raw = is != null ? readStream(is) : "{}";
+                        JSONObject parsed;
+                        try {
+                            parsed = (raw != null && raw.trim().startsWith("{")) ? new JSONObject(raw) : new JSONObject();
+                        } catch (Exception pe) {
+                            parsed = new JSONObject();
                         }
-                    }
-                } catch (final Exception ex) {
-                    if (cb != null) {
-                        MAIN_HANDLER.post(new Runnable() {
-                            @Override
-                            public void run() {
-                                cb.onError(0, "تعذّر الاتصال بالسيرفر (" + base + "). تأكد من الإنترنت أو من رابط السيرفر.");
+
+                        final JSONObject finalJson = parsed;
+                        if (code >= 200 && code < 300) {
+                            if (cb != null) {
+                                MAIN_HANDLER.post(new Runnable() {
+                                    @Override
+                                    public void run() {
+                                        cb.onSuccess(code, finalJson);
+                                    }
+                                });
                             }
-                        });
+                            return;
+                        } else {
+                            final String errMsg = extractErrorMessage(ctx, code, finalJson);
+                            MAIN_HANDLER.post(new Runnable() {
+                                @Override
+                                public void run() {
+                                    if (code == 401 && !path.startsWith("/api/mobile/login")) {
+                                        handleUnauthorized(ctx);
+                                    }
+                                    if (cb != null) {
+                                        cb.onError(code, errMsg);
+                                    }
+                                }
+                            });
+                            return;
+                        }
+                    } catch (final Exception ex) {
+                        if (attempt < maxAttempts) {
+                            try { Thread.sleep(400); } catch (InterruptedException ignored) {}
+                            continue;
+                        }
+                        if (cb != null) {
+                            MAIN_HANDLER.post(new Runnable() {
+                                @Override
+                                public void run() {
+                                    cb.onError(0, Lang.t(ctx,
+                                        "تعذّر الاتصال بالسيرفر (" + base + "). تحقق من الإنترنت أو رابط السيرفر.",
+                                        "Impossible de joindre le serveur (" + base + "). Vérifiez Internet ou l'URL.",
+                                        "Could not reach server (" + base + "). Check internet or server URL."));
+                                }
+                            });
+                        }
+                    } finally {
+                        if (conn != null) conn.disconnect();
                     }
-                } finally {
-                    if (conn != null) conn.disconnect();
                 }
             }
         });
     }
 
-    private static String extractErrorMessage(int code, JSONObject json) {
+    private static String extractErrorMessage(Context ctx, int code, JSONObject json) {
+        if (code == 401) {
+            return Lang.t(ctx,
+                "انتهت الجلسة، يرجى تسجيل الدخول مجدداً.",
+                "Session expirée, veuillez vous reconnecter.",
+                "Session expired, please sign in again.");
+        }
+        if (code == 403) {
+            return Lang.t(ctx,
+                "غير مصرح بهذه العملية.",
+                "Action non autorisée.",
+                "Forbidden action.");
+        }
         if (json != null) {
             JSONObject errors = json.optJSONObject("errors");
             if (errors != null) {
@@ -275,9 +330,7 @@ public class ApiClient {
                 return msg;
             }
         }
-        if (code == 401) return "انتهت الجلسة، يرجى تسجيل الدخول مجدداً.";
-        if (code == 403) return "غير مصرح بهذه العملية.";
-        return "حدث خطأ غير متوقع (HTTP " + code + ")";
+        return "HTTP " + code;
     }
 
     private static String readStream(InputStream is) throws Exception {
@@ -292,7 +345,7 @@ public class ApiClient {
     }
 
     public static void loadImage(final Context ctx, final String src, final ImageView target, final boolean circular, final String fallbackName) {
-        if (src == null || src.length() == 0 || src.endsWith(".svg")) {
+        if (src == null || src.length() == 0 || "null".equals(src) || src.endsWith(".svg")) {
             target.setImageBitmap(renderInitialsAvatar(fallbackName, circular));
             return;
         }
@@ -310,7 +363,7 @@ public class ApiClient {
             target.setImageBitmap(renderInitialsAvatar(fallbackName, true));
         }
 
-        EXECUTOR.execute(new Runnable() {
+        IMAGE_EXECUTOR.execute(new Runnable() {
             @Override
             public void run() {
                 Bitmap bmp = null;
@@ -323,8 +376,8 @@ public class ApiClient {
                         }
                     } else {
                         HttpURLConnection c = (HttpURLConnection) new URL(fullSrc).openConnection();
-                        c.setConnectTimeout(10000);
-                        c.setReadTimeout(15000);
+                        c.setConnectTimeout(8000);
+                        c.setReadTimeout(12000);
                         InputStream is = c.getInputStream();
                         ByteArrayOutputStream bos = new ByteArrayOutputStream();
                         byte[] buf = new byte[4096];
@@ -442,7 +495,7 @@ public class ApiClient {
             }
 
             ByteArrayOutputStream jpegOut = new ByteArrayOutputStream();
-            bmp.compress(Bitmap.CompressFormat.JPEG, 80, jpegOut);
+            bmp.compress(Bitmap.CompressFormat.JPEG, 78, jpegOut);
             String b64 = Base64.encodeToString(jpegOut.toByteArray(), Base64.NO_WRAP);
             return "data:image/jpeg;base64," + b64;
         } catch (Exception e) {
@@ -469,8 +522,11 @@ public class ApiClient {
                 : new Notification.Builder(ctx);
 
             nb.setSmallIcon(R.mipmap.ic_launcher)
-              .setContentTitle("💬 SETIFBOOK مسنجر")
-              .setContentText("لديك " + unreadCount + " رسالة جديدة غير مقروءة")
+              .setContentTitle("💬 SETIFBOOK Messenger")
+              .setContentText(Lang.t(ctx,
+                  "لديك " + unreadCount + " رسالة جديدة غير مقروءة",
+                  "Vous avez " + unreadCount + " nouveau(x) message(s)",
+                  "You have " + unreadCount + " unread message(s)"))
               .setContentIntent(pi)
               .setAutoCancel(true);
 

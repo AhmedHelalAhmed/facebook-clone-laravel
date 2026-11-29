@@ -13,12 +13,18 @@ Route::middleware('auth:api')->namespace('Api')->group(function () {
     Route::get('/me', 'ProfileApiController@me');
     Route::post('/me', 'ProfileApiController@update');
     Route::put('/me', 'ProfileApiController@update');
+    Route::put('/profile', 'ProfileApiController@update');
+    Route::post('/profile', 'ProfileApiController@update');
     Route::get('/users/{userId}/profile', 'ProfileApiController@show');
+    Route::get('/users/{userId}', 'ProfileApiController@show')->where('userId', '[0-9]+');
 
     // 2. Friends, Friend Requests & User Blocking
     Route::get('/friends', 'FriendshipApiController@index');
+    Route::get('/friends/overview', 'FriendshipApiController@index');
     Route::post('/friends/requests', 'FriendshipApiController@sendRequest');
+    Route::post('/friends/request', 'FriendshipApiController@sendRequest');
     Route::post('/friends/requests/{requestId}/respond', 'FriendshipApiController@respondRequest');
+    Route::post('/friends/requests/{requestId}/accept', 'FriendshipApiController@acceptRequest');
     Route::delete('/friends/requests/{requestId}', 'FriendshipApiController@cancelRequest');
     Route::delete('/friends/{friendUserId}', 'FriendshipApiController@unfriend');
     Route::post('/users/{userId}/block', 'UserDashboardApiController@blockUser');
@@ -26,6 +32,7 @@ Route::middleware('auth:api')->namespace('Api')->group(function () {
 
     // 3. News Feed, Posts & Saved Posts
     Route::get('/feed', 'PostApiController@feed');
+    Route::get('/feed/saved', 'PostApiController@savedPosts');
     Route::post('/posts', 'PostApiController@store');
     Route::get('/posts/{postId}', 'PostApiController@show');
     Route::post('/posts/{postId}/update', 'PostApiController@update');
@@ -79,6 +86,7 @@ Route::middleware('auth:api')->namespace('Api')->group(function () {
     Route::post('/groups/{groupId}/join', 'GroupApiController@join');
     Route::post('/groups/{groupId}/leave', 'GroupApiController@leave');
     Route::post('/groups/{groupId}/requests/{memberUserId}', 'GroupApiController@respondMemberRequest');
+    Route::post('/groups/{groupId}/requests/{memberUserId}/{action}', 'GroupApiController@respondMemberRequestAction');
     Route::post('/groups/{groupId}/members/{memberUserId}', 'GroupApiController@manageMember');
 
     Route::get('/groups/{groupId}/manage/overview', 'GroupManageApiController@overview');
@@ -122,6 +130,7 @@ Route::middleware('auth:api')->namespace('Api')->group(function () {
         Route::get('/users', 'SuperAdminApiController@users');
         Route::get('/users/{userId}/activity', 'SuperAdminApiController@userActivity');
         Route::post('/users/{userId}/action', 'SuperAdminApiController@userAction');
+        Route::put('/users/{userId}/status', 'SuperAdminApiController@updateUserStatus');
         Route::get('/content', 'SuperAdminApiController@content');
         Route::post('/content/action', 'SuperAdminApiController@contentAction');
         Route::get('/pages', 'SuperAdminApiController@pages');
@@ -136,6 +145,7 @@ Route::middleware('auth:api')->namespace('Api')->group(function () {
 
         // AI Moderation & Content/Group Generator (OpenRouter Free Models)
         Route::get('/ai/status', 'AdminAiApiController@status');
+        Route::put('/ai/settings', 'SuperAdminApiController@updateSettings');
         Route::post('/ai/test', 'AdminAiApiController@testModerationOrConnection');
         Route::post('/ai/scan-existing', 'AdminAiApiController@scanExistingContent');
         Route::post('/ai/generate-posts', 'AdminAiApiController@generatePosts');

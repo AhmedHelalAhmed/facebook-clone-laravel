@@ -13,10 +13,46 @@ use App\Role;
 use App\RolePermission;
 use App\User;
 use App\UserRole;
+use Illuminate\Support\Facades\Cache;
 
 class RbacService
 {
     private static $bootstrapped = false;
+    private static $firstUserIdMemo = null;
+
+    public static function resetRuntimeCache(): void
+    {
+        self::$bootstrapped = false;
+        self::$firstUserIdMemo = null;
+        Cache::forget('rbac_bootstrapped_v5');
+        Cache::forget('first_created_user_id_v1');
+    }
+
+    public static function firstCreatedUserId(): ?int
+    {
+        if (self::$firstUserIdMemo !== null) {
+            return self::$firstUserIdMemo ?: null;
+        }
+
+        $id = Cache::remember('first_created_user_id_v1', 300, function () {
+            $minId = User::orderBy('id', 'asc')->value('id');
+            return $minId ? (int) $minId : 0;
+        });
+
+        if (!$id) {
+            Cache::forget('first_created_user_id_v1');
+            return null;
+        }
+
+        self::$firstUserIdMemo = (int) $id;
+        return self::$firstUserIdMemo;
+    }
+
+    public static function isFirstCreatedUser(int $userId): bool
+    {
+        $firstId = self::firstCreatedUserId();
+        return $firstId !== null && $firstId === $userId;
+    }
 
     public static function ensureBootstrapped(): void
     {
@@ -24,6 +60,10 @@ class RbacService
             return;
         }
         self::$bootstrapped = true;
+
+        if (Cache::get('rbac_bootstrapped_v5') === true) {
+            return;
+        }
 
         $roleDefs = [
             ['slug' => 'super_admin', 'name' => 'Super Admin', 'scope' => 'platform', 'description' => 'Full platform administration and settings control'],
@@ -45,7 +85,6 @@ class RbacService
         }
 
         $permDefs = [
-            // Platform Scope
             ['slug' => 'platform.dashboard.view', 'name' => 'View Super Admin Overview', 'scope' => 'platform'],
             ['slug' => 'platform.users.manage', 'name' => 'Manage Users & Account Status', 'scope' => 'platform'],
             ['slug' => 'platform.roles.manage', 'name' => 'Assign Platform Roles & Permissions', 'scope' => 'platform'],
@@ -55,17 +94,14 @@ class RbacService
             ['slug' => 'platform.reports.manage', 'name' => 'Review & Resolve Reports', 'scope' => 'platform'],
             ['slug' => 'platform.settings.manage', 'name' => 'Manage Sensitive Platform Settings', 'scope' => 'platform'],
             ['slug' => 'platform.audit.view', 'name' => 'View Administrative Audit Logs', 'scope' => 'platform'],
-            // User Scope
             ['slug' => 'user.dashboard.manage', 'name' => 'Manage Own Account, Content & Privacy', 'scope' => 'user'],
             ['slug' => 'user.reports.create', 'name' => 'Submit & Track Reports', 'scope' => 'user'],
-            // Page Scope
             ['slug' => 'page.posts.publish', 'name' => 'Publish & Edit Page Posts', 'scope' => 'page'],
             ['slug' => 'page.comments.moderate', 'name' => 'Hide or Delete Page Comments', 'scope' => 'page'],
             ['slug' => 'page.followers.manage', 'name' => 'Manage & Block Page Followers', 'scope' => 'page'],
             ['slug' => 'page.roles.manage', 'name' => 'Assign Page Admins & Editors', 'scope' => 'page'],
             ['slug' => 'page.settings.manage', 'name' => 'Edit Page Settings & Visibility', 'scope' => 'page'],
             ['slug' => 'page.delete', 'name' => 'Delete Page', 'scope' => 'page'],
-            // Group Scope
             ['slug' => 'group.posts.moderate', 'name' => 'Approve, Pin & Moderate Group Posts', 'scope' => 'group'],
             ['slug' => 'group.members.manage', 'name' => 'Approve, Invite, Remove & Ban Members', 'scope' => 'group'],
             ['slug' => 'group.roles.manage', 'name' => 'Assign Group Admins & Moderators', 'scope' => 'group'],
@@ -130,67 +166,47 @@ class RbacService
             ]);
         }
 
-        // Open Super Admin Mode: while NOT permanently locked, grant super_admin to ALL users
-        // so the platform owner (and current users) immediately have full Admin access,
-        // with a 1-click permanent lock inside the Admin Dashboard.
-        $superRole = Role::where('slug', 'super_admin')->first();
-        $regRole = Role::where('slug', 'regular_user')->first();
+        // Enforce strictly: ONLY the very first created user holds super_admin!
+        self::enforceExclusiveFirstUserAdmin();
 
-        if ($superRole) {
-            if (self::isOpenSuperAdminUnlocked()) {
-                $allUserIds = User::pluck('id')->all();
-                foreach ($allUserIds as $uid) {
-                    UserRole::firstOrCreate([
-                        'user_id' => $uid,
-                        'role_id' => $superRole->id,
-                        'scope_type' => 'platform',
-                        'scope_id' => 0,
-                    ]);
-                }
-            } else {
-                $hasSuper = UserRole::where('role_id', $superRole->id)->where('scope_type', 'platform')->exists();
-                if (!$hasSuper) {
-                    $firstUser = User::orderBy('id', 'asc')->first();
-                    if ($firstUser) {
-                        UserRole::firstOrCreate([
-                            'user_id' => $firstUser->id,
-                            'role_id' => $superRole->id,
-                            'scope_type' => 'platform',
-                            'scope_id' => 0,
-                        ]);
-                    }
-                }
-            }
+        Cache::forever('rbac_bootstrapped_v5', true);
+    }
+
+    public static function enforceExclusiveFirstUserAdmin(): void
+    {
+        $superRole = Role::where('slug', 'super_admin')->first();
+        if (!$superRole) {
+            return;
+        }
+
+        $firstUser = User::orderBy('id', 'asc')->first();
+        if ($firstUser) {
+            self::$firstUserIdMemo = (int) $firstUser->id;
+            Cache::put('first_created_user_id_v1', (int) $firstUser->id, 300);
+
+            UserRole::firstOrCreate([
+                'user_id' => $firstUser->id,
+                'role_id' => $superRole->id,
+                'scope_type' => 'platform',
+                'scope_id' => 0,
+            ]);
+
+            UserRole::where('role_id', $superRole->id)
+                ->where('scope_type', 'platform')
+                ->where('user_id', '!=', $firstUser->id)
+                ->delete();
         }
     }
 
     public static function isOpenSuperAdminUnlocked(): bool
     {
-        return !PlatformSettingService::getBool('open_super_admin_locked_forever', false);
+        return false;
     }
 
     public static function lockSuperAdminForever(User $owner): void
     {
         self::ensureBootstrapped();
-        $superRole = Role::where('slug', 'super_admin')->first();
-        if ($superRole) {
-            // Ensure owner retains super_admin
-            UserRole::firstOrCreate([
-                'user_id' => $owner->id,
-                'role_id' => $superRole->id,
-                'scope_type' => 'platform',
-                'scope_id' => 0,
-            ]);
-            // Revoke super_admin from everyone else
-            UserRole::where('role_id', $superRole->id)
-                ->where('scope_type', 'platform')
-                ->where('user_id', '!=', $owner->id)
-                ->delete();
-        }
-
-        PlatformSettingService::updateMany([
-            'open_super_admin_locked_forever' => true,
-        ], $owner->id);
+        self::enforceExclusiveFirstUserAdmin();
     }
 
     public static function ensureUserDefaultRole(User $user): void
@@ -206,7 +222,9 @@ class RbacService
             ]);
         }
 
-        if (self::isOpenSuperAdminUnlocked()) {
+        // Grant super_admin ONLY if this is the very first created account on the platform
+        $firstId = self::firstCreatedUserId();
+        if ($firstId !== null && (int) $user->id === $firstId) {
             $superRole = Role::where('slug', 'super_admin')->first();
             if ($superRole) {
                 UserRole::firstOrCreate([
@@ -222,14 +240,25 @@ class RbacService
     public static function setPlatformRole(User $target, string $roleSlug, ?int $assignedBy = null): void
     {
         self::ensureBootstrapped();
+
+        // Protect first created account: always keeps super_admin
+        if (self::isFirstCreatedUser((int) $target->id)) {
+            return;
+        }
+
+        // Prevent granting super_admin to any other user (super_admin stays strictly on first created account)
+        if ($roleSlug === 'super_admin') {
+            $roleSlug = 'platform_moderator';
+        }
+
         $platformRoleIds = Role::where('scope', 'platform')->pluck('id')->all();
         UserRole::where('user_id', $target->id)
             ->where('scope_type', 'platform')
             ->whereIn('role_id', $platformRoleIds)
             ->delete();
 
-        if (in_array($roleSlug, ['super_admin', 'platform_moderator'], true)) {
-            $role = Role::where('slug', $roleSlug)->first();
+        if ($roleSlug === 'platform_moderator') {
+            $role = Role::where('slug', 'platform_moderator')->first();
             if ($role) {
                 UserRole::firstOrCreate([
                     'user_id' => $target->id,

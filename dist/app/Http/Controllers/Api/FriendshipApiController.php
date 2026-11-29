@@ -166,6 +166,12 @@ class FriendshipApiController extends Controller
         return response()->json(['status' => 'none']);
     }
 
+    public function acceptRequest(Request $request, $requestId)
+    {
+        $request->merge(['action' => 'accept']);
+        return $this->respondRequest($request, $requestId);
+    }
+
     public function cancelRequest(Request $request, $requestId)
     {
         $viewer = $request->user();

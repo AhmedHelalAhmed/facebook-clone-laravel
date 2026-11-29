@@ -12,32 +12,9 @@
         </div>
 
         <template v-else>
-            <!-- Permanent Super Admin Exclusive Lock Control Banner -->
-            <div v-if="overview.open_super_admin_unlocked" class="mb-5 p-4 md:p-5 rounded-2xl bg-gradient-to-r from-amber-600 via-amber-700 to-red-700 text-white shadow-lg flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-                <div class="space-y-1">
-                    <p class="text-sm md:text-base font-extrabold flex items-center gap-2">
-                        <span>🔓</span>
-                        <span>{{ tr('Mode Accès Admin Ouvert (Temporaire)', 'وضع منح الإدارة مفتوح مؤقتاً لجميع الحسابات الحالية', 'Temporary Open Super Admin Mode Active') }}</span>
-                    </p>
-                    <p class="text-xs text-amber-100 leading-relaxed">
-                        {{ tr(
-                            'Comme demandé, tous les comptes actuels disposent de Super Admin pour vous permettre d\'entrer. Cliquez sur le bouton ci-contre pour verrouiller Super Admin EXCLUSIVEMENT sur votre compte POUR TOUJOURS.',
-                            'تم منح صلاحية المدير العام لك ولجميع الحسابات مؤقتاً حتى تتمكن من الدخول بحسابك. اضغط الزر المقابل لقفل صلاحية الإدارة وحصرها في حسابك أنت فقط وتعطيل منحها لأي مستخدم آخر إلى الأبد.',
-                            'Super Admin is currently granted so you can enter from your account. Click the button to permanently lock Super Admin exclusively to YOUR account forever.'
-                        ) }}
-                    </p>
-                </div>
-                <button
-                    @click="lockSuperAdminForever"
-                    :disabled="lockingForever"
-                    class="px-5 py-3 rounded-xl bg-white text-red-800 hover:bg-amber-50 font-extrabold text-xs md:text-sm shadow-md shrink-0 transition cursor-pointer">
-                    {{ lockingForever ? '...' : ('🔒 ' + tr('Verrouiller Admin sur mon compte POUR TOUJOURS', 'تثبيت الإدارة لحسابي فقط وتعطيل منحها للأبد', 'Lock Super Admin to My Account FOREVER')) }}
-                </button>
-            </div>
-
-            <div v-else class="mb-4 px-4 py-2.5 rounded-xl bg-emerald-50 dark:bg-emerald-900/30 border border-emerald-300 dark:border-emerald-700 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div class="mb-4 px-4 py-2.5 rounded-xl bg-emerald-50 dark:bg-emerald-900/30 border border-emerald-300 dark:border-emerald-700 flex flex-wrap items-center justify-between gap-2 text-xs">
                 <span class="font-extrabold text-emerald-800 dark:text-emerald-300">
-                    🔒 {{ tr('Super Admin verrouillé exclusivement pour les administrateurs autorisés (auto-attribution désactivée à jamais).', 'صلاحية المدير العام مقفلة ومحفوظة لحسابك حصرياً (تم تعطيل المنح التلقائي إلى الأبد).', 'Super Admin auto-grant is permanently disabled forever.') }}
+                    👑 {{ tr('Super Admin réservé exclusivement au tout premier compte créé sur la plateforme.', 'صلاحية المدير العام محصورة حصرياً في أول حساب منشأ بالمنصة فقط.', 'Super Admin is strictly reserved for the very first account created on the platform.') }}
                 </span>
                 <router-link to="/admin/ai" class="font-extrabold text-blue-700 dark:text-blue-300 hover:underline">
                     🤖 {{ tr('Ouvrir Studio IA OpenRouter →', 'فتح مركز الذكاء الاصطناعي OpenRouter →', 'Open OpenRouter AI Studio →') }}

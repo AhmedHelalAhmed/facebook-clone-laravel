@@ -39,7 +39,7 @@ public class EntityDetailActivity extends Activity {
     }
 
     private void buildShell() {
-        getWindow().getDecorView().setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        Lang.applyDirection(this);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(Ui.bgPage(this));
@@ -52,7 +52,7 @@ public class EntityDetailActivity extends Activity {
         int p = Ui.dp(this, 10);
         top.setPadding(p, p, p, p);
 
-        Button back = Ui.goldButton(this, "→ رجوع");
+        Button back = Ui.goldButton(this, Lang.t(this, "→ رجوع", "← Retour", "← Back"));
         back.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -62,7 +62,7 @@ public class EntityDetailActivity extends Activity {
         top.addView(back);
 
         topTitle = new TextView(this);
-        topTitle.setText("  ⏳ جاري التحميل...");
+        topTitle.setText("  ⏳ " + Lang.t(this, "جاري التحميل...", "Chargement...", "Loading..."));
         topTitle.setTextColor(0xFFFFFFFF);
         topTitle.setTextSize(16f);
         topTitle.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
@@ -125,7 +125,12 @@ public class EntityDetailActivity extends Activity {
             @Override
             public void onError(int code, String message) {
                 bodyContainer.removeAllViews();
-                bodyContainer.addView(Ui.title(EntityDetailActivity.this, "⚠️ " + message, 14f));
+                bodyContainer.addView(Ui.errorRetryCard(EntityDetailActivity.this, message, new Runnable() {
+                    @Override
+                    public void run() {
+                        loadData();
+                    }
+                }));
             }
         });
     }

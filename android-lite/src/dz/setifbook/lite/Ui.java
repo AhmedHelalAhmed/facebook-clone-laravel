@@ -129,11 +129,12 @@ public class Ui {
         b.setAllCaps(false);
         b.setText(label);
         b.setTextColor(0xFFFFFFFF);
-        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
+        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
         b.setTypeface(Typeface.DEFAULT_BOLD);
         b.setBackground(roundedShape(EMERALD, EMERALD_DARK, dp(ctx, 1), dp(ctx, 12)));
-        b.setPadding(dp(ctx, 14), dp(ctx, 8), dp(ctx, 14), dp(ctx, 8));
-        b.setMinHeight(dp(ctx, 40));
+        b.setPadding(dp(ctx, 12), dp(ctx, 8), dp(ctx, 12), dp(ctx, 8));
+        b.setMinHeight(dp(ctx, 38));
+        b.setMinimumHeight(dp(ctx, 38));
         return b;
     }
 
@@ -148,12 +149,13 @@ public class Ui {
         b.setAllCaps(false);
         b.setText(label);
         b.setTextColor(ApiClient.isDark(ctx) ? 0xFF6EE7B7 : EMERALD);
-        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
+        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
         b.setTypeface(Typeface.DEFAULT_BOLD);
         int fill = ApiClient.isDark(ctx) ? 0xFF19283B : EMERALD_SOFT;
         b.setBackground(roundedShape(fill, border(ctx), dp(ctx, 1), dp(ctx, 12)));
-        b.setPadding(dp(ctx, 12), dp(ctx, 7), dp(ctx, 12), dp(ctx, 7));
-        b.setMinHeight(dp(ctx, 38));
+        b.setPadding(dp(ctx, 10), dp(ctx, 7), dp(ctx, 10), dp(ctx, 7));
+        b.setMinHeight(dp(ctx, 36));
+        b.setMinimumHeight(dp(ctx, 36));
         return b;
     }
 
@@ -165,9 +167,29 @@ public class Ui {
         b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
         b.setTypeface(Typeface.DEFAULT_BOLD);
         b.setBackground(roundedShape(CRIMSON, 0xFF9F1239, dp(ctx, 1), dp(ctx, 11)));
-        b.setPadding(dp(ctx, 12), dp(ctx, 6), dp(ctx, 12), dp(ctx, 6));
+        b.setPadding(dp(ctx, 12), dp(ctx, 7), dp(ctx, 12), dp(ctx, 7));
         b.setMinHeight(dp(ctx, 36));
+        b.setMinimumHeight(dp(ctx, 36));
         return b;
+    }
+
+    public static View errorRetryCard(Context ctx, String msg, final Runnable onRetry) {
+        LinearLayout box = card(ctx);
+        box.addView(title(ctx, "⚠️ " + msg, 13.5f));
+        if (onRetry != null) {
+            Button btn = primaryButton(ctx, Lang.t(ctx, "🔄 إعادة المحاولة", "🔄 Réessayer", "🔄 Retry"));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.topMargin = dp(ctx, 8);
+            btn.setLayoutParams(lp);
+            btn.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    onRetry.run();
+                }
+            });
+            box.addView(btn);
+        }
+        return box;
     }
 
     public static TextView title(Context ctx, String text, float sp) {
@@ -187,8 +209,8 @@ public class Ui {
         return tv;
     }
 
-    public static String shortTime(String iso) {
-        if (iso == null || iso.length() < 10) return "الآن";
+    public static String shortTime(Context ctx, String iso) {
+        if (iso == null || iso.length() < 10) return Lang.t(ctx, "الآن", "À l'instant", "Just now");
         String d = iso.substring(0, 10);
         if (iso.length() >= 16) {
             return d + " · " + iso.substring(11, 16);
@@ -207,7 +229,6 @@ public class Ui {
         final JSONObject page = post.optJSONObject("page");
         final JSONObject group = post.optJSONObject("group");
 
-        // Header Row: Avatar + Name + Context + Time
         LinearLayout header = new LinearLayout(ctx);
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
@@ -218,7 +239,8 @@ public class Ui {
         avLp.setMarginEnd(dp(ctx, 10));
         avatar.setLayoutParams(avLp);
 
-        final String displayName = page != null ? page.optString("name", "Page") : (author != null ? author.optString("name", "مستخدم") : "مستخدم");
+        String fallbackUser = Lang.t(ctx, "مستخدم", "Membre", "User");
+        final String displayName = page != null ? page.optString("name", "Page") : (author != null ? author.optString("name", fallbackUser) : fallbackUser);
         final String displayAvatar = page != null ? page.optString("avatar", "") : (author != null ? author.optString("avatar", "") : "");
         ApiClient.loadImage(ctx, displayAvatar, avatar, true, displayName);
 
@@ -228,12 +250,12 @@ public class Ui {
 
         String headLabel = displayName;
         if (group != null) {
-            headLabel = displayName + "  ◂  🏛️ " + group.optString("name", "");
+            headLabel = displayName + "  ▸  🏛️ " + group.optString("name", "");
         } else if (page != null) {
             headLabel = "🚩 " + displayName;
         }
         TextView tvAuthor = title(ctx, headLabel, 14f);
-        TextView tvTime = sub(ctx, shortTime(post.optString("created_at", "")), 11.5f);
+        TextView tvTime = sub(ctx, shortTime(ctx, post.optString("created_at", "")), 11.5f);
         metaCol.addView(tvAuthor);
         metaCol.addView(tvTime);
 
@@ -241,20 +263,20 @@ public class Ui {
             @Override
             public void onClick(View v) {
                 Intent i = new Intent(ctx, EntityDetailActivity.class);
-                if (page != null) {
+                if (page != null && page.optInt("id") > 0) {
                     i.putExtra("mode", "page");
                     i.putExtra("id", page.optInt("id"));
-                } else if (author != null) {
+                    ctx.startActivity(i);
+                } else if (author != null && author.optInt("id") > 0) {
                     i.putExtra("mode", "user");
                     i.putExtra("id", author.optInt("id"));
+                    ctx.startActivity(i);
                 }
-                ctx.startActivity(i);
             }
         };
         avatar.setOnClickListener(openOwner);
         tvAuthor.setOnClickListener(openOwner);
 
-        // More menu (Save / Report / Delete)
         TextView moreBtn = title(ctx, "⋯", 18f);
         moreBtn.setPadding(dp(ctx, 10), dp(ctx, 4), dp(ctx, 10), dp(ctx, 4));
         moreBtn.setOnClickListener(new View.OnClickListener() {
@@ -269,9 +291,8 @@ public class Ui {
         header.addView(moreBtn);
         card.addView(header);
 
-        // Body Text
         String body = post.optString("body", "");
-        if (body != null && body.trim().length() > 0) {
+        if (body != null && body.trim().length() > 0 && !"null".equals(body)) {
             TextView tvBody = new TextView(ctx);
             tvBody.setText(body);
             tvBody.setTextColor(textPrimary(ctx));
@@ -283,7 +304,6 @@ public class Ui {
             card.addView(tvBody);
         }
 
-        // Media Image
         final String imgUrl = post.optString("image", post.optString("media_image", ""));
         if (imgUrl != null && imgUrl.length() > 0 && !"null".equals(imgUrl)) {
             ImageView iv = new ImageView(ctx);
@@ -301,7 +321,6 @@ public class Ui {
             card.addView(iv);
         }
 
-        // Shared Post Embedded Preview
         JSONObject shared = post.optJSONObject("shared_post");
         if (shared != null) {
             LinearLayout sBox = new LinearLayout(ctx);
@@ -322,19 +341,17 @@ public class Ui {
             card.addView(sBox);
         }
 
-        // Stats Summary Line
         final int[] likesArr = new int[]{post.optInt("likes_count", 0)};
         final boolean[] likedArr = new boolean[]{post.optBoolean("liked_by_me", post.optBoolean("is_liked", false))};
         final int commentsCount = post.optInt("comments_count", 0);
         final int sharesCount = post.optInt("shares_count", 0);
 
-        final TextView statsTv = sub(ctx, formatStats(likesArr[0], commentsCount, sharesCount), 12f);
+        final TextView statsTv = sub(ctx, formatStats(ctx, likesArr[0], commentsCount, sharesCount), 12f);
         LinearLayout.LayoutParams stLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         stLp.topMargin = dp(ctx, 10);
         statsTv.setLayoutParams(stLp);
         card.addView(statsTv);
 
-        // Divider
         View div = new View(ctx);
         div.setBackgroundColor(border(ctx));
         LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(ctx, 1));
@@ -343,12 +360,11 @@ public class Ui {
         div.setLayoutParams(dlp);
         card.addView(div);
 
-        // Action Buttons Row: Like | Comments | Share
         LinearLayout actions = new LinearLayout(ctx);
         actions.setOrientation(LinearLayout.HORIZONTAL);
 
-        final Button btnLike = outlineButton(ctx, likedArr[0] ? "❤️ معجب" : "🤍 إعجاب");
-        LinearLayout.LayoutParams aLp = new LinearLayout.LayoutParams(0, dp(ctx, 36), 1f);
+        final Button btnLike = outlineButton(ctx, likeLabel(ctx, likedArr[0]));
+        LinearLayout.LayoutParams aLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         aLp.setMarginEnd(dp(ctx, 6));
         btnLike.setLayoutParams(aLp);
         btnLike.setOnClickListener(new View.OnClickListener() {
@@ -359,8 +375,8 @@ public class Ui {
                     public void onSuccess(int code, JSONObject data) {
                         likedArr[0] = data.optBoolean("liked_by_me", data.optBoolean("liked", !likedArr[0]));
                         likesArr[0] = data.optInt("likes_count", likesArr[0]);
-                        btnLike.setText(likedArr[0] ? "❤️ معجب" : "🤍 إعجاب");
-                        statsTv.setText(formatStats(likesArr[0], commentsCount, sharesCount));
+                        btnLike.setText(likeLabel(ctx, likedArr[0]));
+                        statsTv.setText(formatStats(ctx, likesArr[0], commentsCount, sharesCount));
                     }
                     @Override
                     public void onError(int code, String message) {
@@ -370,8 +386,8 @@ public class Ui {
             }
         });
 
-        Button btnComment = outlineButton(ctx, "💬 تعليق");
-        LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(0, dp(ctx, 36), 1f);
+        Button btnComment = outlineButton(ctx, Lang.t(ctx, "💬 تعليق", "💬 Commenter", "💬 Comment"));
+        LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         cLp.setMarginEnd(dp(ctx, 6));
         btnComment.setLayoutParams(cLp);
         btnComment.setOnClickListener(new View.OnClickListener() {
@@ -384,8 +400,8 @@ public class Ui {
             }
         });
 
-        Button btnShare = outlineButton(ctx, "🔄 مشاركة");
-        btnShare.setLayoutParams(new LinearLayout.LayoutParams(0, dp(ctx, 36), 1f));
+        Button btnShare = outlineButton(ctx, Lang.t(ctx, "🔄 مشاركة", "🔄 Partager", "🔄 Share"));
+        btnShare.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         btnShare.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -401,16 +417,24 @@ public class Ui {
         return card;
     }
 
-    private static String formatStats(int likes, int comments, int shares) {
-        return "❤️ " + likes + " إعجاب   ·   💬 " + comments + " تعليق   ·   🔄 " + shares + " مشاركة";
+    private static String likeLabel(Context ctx, boolean liked) {
+        if (liked) return Lang.t(ctx, "❤️ معجب", "❤️ Aimé", "❤️ Liked");
+        return Lang.t(ctx, "🤍 إعجاب", "🤍 J'aime", "🤍 Like");
+    }
+
+    private static String formatStats(Context ctx, int likes, int comments, int shares) {
+        return Lang.t(ctx,
+            "❤️ " + likes + " إعجاب   ·   💬 " + comments + " تعليق   ·   🔄 " + shares + " مشاركة",
+            "❤️ " + likes + " j'aime   ·   💬 " + comments + " comm.   ·   🔄 " + shares + " partages",
+            "❤️ " + likes + " likes   ·   💬 " + comments + " comments   ·   🔄 " + shares + " shares");
     }
 
     private static void promptSharePost(final Context ctx, final int postId, final Runnable onRefreshNeeded) {
-        final EditText et = input(ctx, "أضف تعليقاً مع المشاركة (اختياري)...", false, true);
+        final EditText et = input(ctx, Lang.t(ctx, "أضف تعليقاً مع المشاركة (اختياري)...", "Ajouter un commentaire (optionnel)...", "Add a comment (optional)..."), false, true);
         new AlertDialog.Builder(ctx)
-            .setTitle("🔄 مشاركة المنشور")
+            .setTitle(Lang.t(ctx, "🔄 مشاركة المنشور", "🔄 Partager la publication", "🔄 Share Post"))
             .setView(et)
-            .setPositiveButton("مشاركة الآن", new DialogInterface.OnClickListener() {
+            .setPositiveButton(Lang.t(ctx, "مشاركة الآن", "Partager", "Share Now"), new DialogInterface.OnClickListener() {
                 @Override
                 public void onClick(DialogInterface dialog, int which) {
                     try {
@@ -419,7 +443,7 @@ public class Ui {
                         ApiClient.post(ctx, "/api/posts/" + postId + "/share", body, new ApiClient.Callback() {
                             @Override
                             public void onSuccess(int code, JSONObject data) {
-                                toast(ctx, "تمت مشاركة المنشور بنجاح!");
+                                toast(ctx, Lang.t(ctx, "تمت مشاركة المنشور بنجاح!", "Publication partagée !", "Post shared!"));
                                 if (onRefreshNeeded != null) onRefreshNeeded.run();
                             }
                             @Override
@@ -430,16 +454,20 @@ public class Ui {
                     } catch (Exception ignored) {}
                 }
             })
-            .setNegativeButton("إلغاء", null)
+            .setNegativeButton(Lang.t(ctx, "إلغاء", "Annuler", "Cancel"), null)
             .show();
     }
 
     private static void showPostMenu(final Context ctx, final JSONObject post, final Runnable onRefreshNeeded) {
         final int postId = post.optInt("id");
         final boolean canDelete = post.optBoolean("can_delete", false) || post.optBoolean("is_mine", false) || ApiClient.getCachedUser(ctx).optBoolean("is_super_admin", false);
+        final String saveItem = Lang.t(ctx, "🔖 حفظ / إلغاء حفظ المنشور", "🔖 Enregistrer / Retirer", "🔖 Save / Unsave Post");
+        final String repItem = Lang.t(ctx, "🚩 الإبلاغ عن المنشور", "🚩 Signaler la publication", "🚩 Report Post");
+        final String delItem = Lang.t(ctx, "🗑️ حذف المنشور", "🗑️ Supprimer la publication", "🗑️ Delete Post");
+
         final String[] items = canDelete
-            ? new String[]{"🔖 حفظ / إلغاء حفظ المنشور", "🚩 الإبلاغ عن المنشور", "🗑️ حذف المنشور"}
-            : new String[]{"🔖 حفظ / إلغاء حفظ المنشور", "🚩 الإبلاغ عن المنشور"};
+            ? new String[]{saveItem, repItem, delItem}
+            : new String[]{saveItem, repItem};
 
         new AlertDialog.Builder(ctx)
             .setItems(items, new DialogInterface.OnClickListener() {
@@ -449,7 +477,10 @@ public class Ui {
                         ApiClient.post(ctx, "/api/posts/" + postId + "/save", new JSONObject(), new ApiClient.Callback() {
                             @Override
                             public void onSuccess(int code, JSONObject data) {
-                                toast(ctx, data.optBoolean("saved_by_me", data.optBoolean("saved")) ? "تم حفظ المنشور!" : "تمت إزالة المنشور من المحفوظات.");
+                                boolean sv = data.optBoolean("saved_by_me", data.optBoolean("saved"));
+                                toast(ctx, sv
+                                    ? Lang.t(ctx, "تم حفظ المنشور!", "Publication enregistrée !", "Post saved!")
+                                    : Lang.t(ctx, "تمت إزالة المنشور من المحفوظات.", "Retirée des favoris.", "Removed from saved."));
                             }
                             @Override
                             public void onError(int code, String message) {
@@ -461,11 +492,11 @@ public class Ui {
                             JSONObject rep = new JSONObject();
                             rep.put("target_type", "post");
                             rep.put("target_id", postId);
-                            rep.put("reason", "محتوى مخالف لمعايير المجتمع");
+                            rep.put("reason", "Community guidelines violation");
                             ApiClient.post(ctx, "/api/reports", rep, new ApiClient.Callback() {
                                 @Override
                                 public void onSuccess(int code, JSONObject data) {
-                                    toast(ctx, "تم إرسال البلاغ لإدارة المنصة.");
+                                    toast(ctx, Lang.t(ctx, "تم إرسال البلاغ للإدارة.", "Signalement envoyé.", "Report submitted."));
                                 }
                                 @Override
                                 public void onError(int code, String message) {
@@ -477,7 +508,7 @@ public class Ui {
                         ApiClient.delete(ctx, "/api/posts/" + postId, new ApiClient.Callback() {
                             @Override
                             public void onSuccess(int code, JSONObject data) {
-                                toast(ctx, "تم حذف المنشور.");
+                                toast(ctx, Lang.t(ctx, "تم حذف المنشور.", "Publication supprimée.", "Post deleted."));
                                 if (onRefreshNeeded != null) onRefreshNeeded.run();
                             }
                             @Override
@@ -498,7 +529,7 @@ public class Ui {
         ApiClient.loadImage(ctx, url, iv, false, label);
         new AlertDialog.Builder(ctx)
             .setView(iv)
-            .setPositiveButton("إغلاق", null)
+            .setPositiveButton(Lang.t(ctx, "إغلاق", "Fermer", "Close"), null)
             .show();
     }
 }

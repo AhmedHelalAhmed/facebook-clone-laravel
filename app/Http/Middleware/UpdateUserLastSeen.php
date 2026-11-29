@@ -2,7 +2,6 @@
 
 namespace App\Http\Middleware;
 
-use App\Services\RbacService;
 use Closure;
 use Illuminate\Support\Facades\Auth;
 
@@ -12,14 +11,12 @@ class UpdateUserLastSeen
     {
         $user = $request->user();
 
-        $reqLocale = $request->input('locale') ?: ($user ? $user->locale : null);
+        $reqLocale = $request->header('X-Locale') ?: ($request->input('locale') ?: ($user ? $user->locale : null));
         if ($reqLocale && in_array($reqLocale, ['fr', 'ar', 'en'], true)) {
             app()->setLocale($reqLocale);
         }
 
         if ($user) {
-            RbacService::ensureBootstrapped();
-
             if ($user->isRestricted()) {
                 if ($request->expectsJson() || $request->is('api/*')) {
                     return response()->json([
@@ -37,7 +34,8 @@ class UpdateUserLastSeen
                 }
             }
 
-            if (!$user->last_seen_at || $user->last_seen_at->lt(now()->subSeconds(30))) {
+            // Throttle write to once every 2 minutes to minimize remote DB round-trips
+            if (!$user->last_seen_at || $user->last_seen_at->lt(now()->subMinutes(2))) {
                 $user->timestamps = false;
                 $user->last_seen_at = now();
                 $user->save();

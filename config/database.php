@@ -60,7 +60,9 @@ return [
             'engine' => null,
             'options' => extension_loaded('pdo_mysql') ? array_filter([
                 PDO::MYSQL_ATTR_SSL_CA => env('MYSQL_ATTR_SSL_CA'),
-            ]) : [],
+                PDO::ATTR_PERSISTENT => filter_var(env('DB_PERSISTENT', true), FILTER_VALIDATE_BOOLEAN),
+                PDO::ATTR_TIMEOUT => 5,
+            ], function ($v) { return $v !== null && $v !== ''; }) : [],
         ],
 
         'pgsql' => [
@@ -76,6 +78,10 @@ return [
             'prefix_indexes' => true,
             'schema' => 'public',
             'sslmode' => env('DB_SSLMODE', 'prefer'),
+            'options' => extension_loaded('pdo_pgsql') ? [
+                PDO::ATTR_PERSISTENT => filter_var(env('DB_PERSISTENT', true), FILTER_VALIDATE_BOOLEAN),
+                PDO::ATTR_TIMEOUT => 5,
+            ] : [],
         ],
 
         'sqlsrv' => [

@@ -1,8 +1,6 @@
 package dz.setifbook.lite;
 
 import android.app.Activity;
-import android.app.AlertDialog;
-import android.content.DialogInterface;
 import android.os.Bundle;
 import android.view.Gravity;
 import android.view.View;
@@ -18,19 +16,27 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 public class AdminActivity extends Activity {
-    private int currentTab = 0; // 0: Overview & Lock, 1: OpenRouter AI, 2: Users & Reports
+    private int currentTab = 0; // 0: Overview, 1: OpenRouter AI, 2: Users & Reports
     private LinearLayout contentBox;
     private Button tab0, tab1, tab2;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        if (!ApiClient.getCachedUser(this).optBoolean("is_super_admin", false)) {
+            Ui.toast(this, Lang.t(this,
+                "الإدارة مخصصة فقط لأول حساب منشأ في المنصة.",
+                "Administration réservée au tout premier compte créé.",
+                "Admin is reserved strictly for the first created account."));
+            finish();
+            return;
+        }
         buildShell();
         switchTab(0);
     }
 
     private void buildShell() {
-        getWindow().getDecorView().setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        Lang.applyDirection(this);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(Ui.bgPage(this));
@@ -43,7 +49,7 @@ public class AdminActivity extends Activity {
         int p = Ui.dp(this, 10);
         top.setPadding(p, p, p, p);
 
-        Button back = Ui.goldButton(this, "→ رجوع");
+        Button back = Ui.goldButton(this, Lang.t(this, "→ رجوع", "← Retour", "← Back"));
         back.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -53,31 +59,47 @@ public class AdminActivity extends Activity {
         top.addView(back);
 
         TextView t = new TextView(this);
-        t.setText("  👑 لوحة الإدارة الشاملة والذكاء الاصطناعي");
+        t.setText("  👑 " + Lang.t(this, "لوحة الإدارة والذكاء الاصطناعي", "Administration & Studio IA", "Admin & AI Studio"));
         t.setTextColor(0xFFFFFFFF);
-        t.setTextSize(15f);
+        t.setTextSize(14.5f);
         t.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        t.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         top.addView(t);
+
+        Button langBtn = Ui.outlineButton(this, Lang.badgeLabel(this));
+        langBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                Lang.showPicker(AdminActivity.this, new Runnable() {
+                    @Override
+                    public void run() {
+                        buildShell();
+                        switchTab(currentTab);
+                    }
+                });
+            }
+        });
+        top.addView(langBtn);
         root.addView(top);
 
-        // Sub-tabs
+        // Sub-tabs with WRAP_CONTENT height so labels NEVER clip vertically
         LinearLayout tabs = new LinearLayout(this);
         tabs.setOrientation(LinearLayout.HORIZONTAL);
         tabs.setPadding(Ui.dp(this, 10), Ui.dp(this, 8), Ui.dp(this, 10), Ui.dp(this, 4));
 
-        tab0 = Ui.primaryButton(this, "📊 عامة وقفل");
-        tab1 = Ui.outlineButton(this, "🤖 ذكاء AI");
-        tab2 = Ui.outlineButton(this, "⚖️ أعضاء وبلاغات");
+        tab0 = Ui.primaryButton(this, Lang.t(this, "📊 نظرة عامة", "📊 Aperçu", "📊 Overview"));
+        tab1 = Ui.outlineButton(this, Lang.t(this, "🤖 ذكاء AI", "🤖 Studio IA", "🤖 AI Studio"));
+        tab2 = Ui.outlineButton(this, Lang.t(this, "⚖️ الأعضاء", "⚖️ Membres", "⚖️ Members"));
 
-        LinearLayout.LayoutParams lp0 = new LinearLayout.LayoutParams(0, Ui.dp(this, 38), 1f);
+        LinearLayout.LayoutParams lp0 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         lp0.setMarginEnd(Ui.dp(this, 5));
         tab0.setLayoutParams(lp0);
 
-        LinearLayout.LayoutParams lp1 = new LinearLayout.LayoutParams(0, Ui.dp(this, 38), 1f);
+        LinearLayout.LayoutParams lp1 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         lp1.setMarginEnd(Ui.dp(this, 5));
         tab1.setLayoutParams(lp1);
 
-        tab2.setLayoutParams(new LinearLayout.LayoutParams(0, Ui.dp(this, 38), 1f));
+        tab2.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         tab0.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { switchTab(0); } });
         tab1.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { switchTab(1); } });
@@ -122,88 +144,80 @@ public class AdminActivity extends Activity {
 
     private void loadOverview() {
         contentBox.removeAllViews();
-        contentBox.addView(Ui.sub(this, "⏳ جاري تحميل إحصائيات المنصة...", 13.5f));
+        contentBox.addView(Ui.sub(this, Lang.t(this, "⏳ جاري تحميل مؤشرات المنصة...", "⏳ Chargement des indicateurs...", "⏳ Loading platform metrics..."), 13.5f));
 
         ApiClient.get(this, "/api/admin/overview", new ApiClient.Callback() {
             @Override
             public void onSuccess(int code, JSONObject data) {
                 contentBox.removeAllViews();
-                JSONObject kpis = data.optJSONObject("kpis");
-                if (kpis == null) kpis = new JSONObject();
+                JSONObject m = data.optJSONObject("metrics");
+                if (m == null) m = data.optJSONObject("kpis");
+                if (m == null) m = new JSONObject();
+
+                int users = m.optInt("total_users", 0);
+                int online = m.optInt("online_now", m.optInt("online_users", 0));
+                int posts = m.optInt("total_posts", 0);
+                int comments = m.optInt("total_comments", 0);
+                int pages = m.optInt("total_pages", 0);
+                int groups = m.optInt("total_groups", 0);
+                int msgs = m.optInt("total_messages", 0);
+                int reports = m.optInt("open_reports", 0);
 
                 LinearLayout statsCard = Ui.card(AdminActivity.this);
-                statsCard.addView(Ui.title(AdminActivity.this, "📈 مؤشرات المنصة الحية", 16f));
-                statsCard.addView(Ui.sub(AdminActivity.this,
-                    "👥 الأعضاء: " + kpis.optInt("total_users", 0) +
-                    "  |  🟢 نشطون: " + kpis.optInt("online_users", 0) +
-                    "\n📝 المنشورات: " + kpis.optInt("total_posts", 0) +
-                    "  |  💬 التعليقات: " + kpis.optInt("total_comments", 0) +
-                    "\n🚩 الصفحات: " + kpis.optInt("total_pages", 0) +
-                    "  |  🏛️ المجموعات: " + kpis.optInt("total_groups", 0) +
-                    "\n✉️ المحادثات: " + kpis.optInt("total_messages", 0) +
-                    "  |  ⚖️ بلاغات مفتوحة: " + kpis.optInt("open_reports", 0), 13.5f));
+                statsCard.addView(Ui.title(AdminActivity.this, Lang.t(AdminActivity.this,
+                    "📈 مؤشرات المنصة الحية",
+                    "📈 Indicateurs de la plateforme en direct",
+                    "📈 Live Platform Metrics"), 16f));
+
+                String metricsBody = Lang.t(AdminActivity.this,
+                    "👥 الأعضاء: " + users + "   |   🟢 متصلون الآن: " + online +
+                    "\n📝 المنشورات: " + posts + "   |   💬 التعليقات: " + comments +
+                    "\n🚩 الصفحات: " + pages + "   |   🏛️ المجموعات: " + groups +
+                    "\n✉️ الرسائل: " + msgs + "   |   ⚖️ بلاغات مفتوحة: " + reports,
+                    "👥 Membres : " + users + "   |   🟢 En ligne : " + online +
+                    "\n📝 Publications : " + posts + "   |   💬 Commentaires : " + comments +
+                    "\n🚩 Pages : " + pages + "   |   🏛️ Groupes : " + groups +
+                    "\n✉️ Messages : " + msgs + "   |   ⚖️ Signalements : " + reports,
+                    "👥 Users: " + users + "   |   🟢 Online: " + online +
+                    "\n📝 Posts: " + posts + "   |   💬 Comments: " + comments +
+                    "\n🚩 Pages: " + pages + "   |   🏛️ Groups: " + groups +
+                    "\n✉️ Messages: " + msgs + "   |   ⚖️ Open Reports: " + reports);
+
+                TextView tvM = Ui.sub(AdminActivity.this, metricsBody, 14f);
+                tvM.setLineSpacing(Ui.dp(AdminActivity.this, 4), 1f);
+                tvM.setPadding(0, Ui.dp(AdminActivity.this, 8), 0, 0);
+                statsCard.addView(tvM);
                 contentBox.addView(statsCard);
 
-                // Permanent Super Admin Lock Card
-                JSONObject lockInfo = data.optJSONObject("super_admin_grant");
-                boolean isLocked = lockInfo != null && lockInfo.optBoolean("locked_forever", false);
-
-                LinearLayout lockCard = Ui.card(AdminActivity.this);
-                lockCard.addView(Ui.title(AdminActivity.this, "🔒 قفل صلاحية الإدارة العليا للأبد", 15.5f));
-                if (isLocked) {
-                    lockCard.addView(Ui.sub(AdminActivity.this, "✅ تم تفعيل القفل الأبدي بنجاح! الإدارة محصورة في حسابك فقط ولا تُمنح لأي مستخدم آخر نهائياً.", 13f));
-                } else {
-                    lockCard.addView(Ui.sub(AdminActivity.this, "حالياً تُمنح الإدارة تلقائياً لتجربة المنصة. اضغط الزر أدناه لتثبيت الإدارة في حسابك الحالي فقط وتعطيل منحها للأبد:", 13f));
-                    Button lockBtn = Ui.dangerButton(AdminActivity.this, "🔒 تثبيت الإدارة لحسابي فقط للأبد");
-                    LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(AdminActivity.this, 42));
-                    llp.topMargin = Ui.dp(AdminActivity.this, 10);
-                    lockBtn.setLayoutParams(llp);
-                    lockBtn.setOnClickListener(new View.OnClickListener() {
-                        @Override
-                        public void onClick(View v) {
-                            confirmLockForever();
-                        }
-                    });
-                    lockCard.addView(lockBtn);
-                }
-                contentBox.addView(lockCard);
+                // Exclusive First-Account Founder Security Badge
+                LinearLayout secCard = Ui.card(AdminActivity.this);
+                secCard.addView(Ui.title(AdminActivity.this, Lang.t(AdminActivity.this,
+                    "👑 حماية صلاحية المدير العام",
+                    "👑 Sécurité Super Administrateur",
+                    "👑 Super Admin Security"), 15f));
+                secCard.addView(Ui.sub(AdminActivity.this, Lang.t(AdminActivity.this,
+                    "✅ تم حذف صلاحيات المدير من بقية الحسابات بنجاح، وحصر الإدارة العليا حصرياً في أول حساب منشأ بالمنصة فقط.",
+                    "✅ Les privilèges Super Admin ont été retirés des autres comptes et réservés exclusivement au tout premier compte créé.",
+                    "✅ Admin privileges have been removed from all other accounts and strictly reserved for the first created account."), 13f));
+                contentBox.addView(secCard);
             }
 
             @Override
             public void onError(int code, String message) {
                 contentBox.removeAllViews();
-                contentBox.addView(Ui.title(AdminActivity.this, "⚠️ " + message, 14f));
+                contentBox.addView(Ui.errorRetryCard(AdminActivity.this, message, new Runnable() {
+                    @Override
+                    public void run() {
+                        loadOverview();
+                    }
+                }));
             }
         });
     }
 
-    private void confirmLockForever() {
-        new AlertDialog.Builder(this)
-            .setTitle("🔒 تأكيد القفل الأبدي للإدارة")
-            .setMessage("هل أنت متأكد؟ سيتم سحب الإدارة من بقية الحسابات وحصرها في حسابك الحالي فقط للأبد (عملية نهائية لا رجعة فيها).")
-            .setPositiveButton("نعم، قفل للأبد", new DialogInterface.OnClickListener() {
-                @Override
-                public void onClick(DialogInterface dialog, int which) {
-                    ApiClient.post(AdminActivity.this, "/api/admin/lock-super-admin-forever", new JSONObject(), new ApiClient.Callback() {
-                        @Override
-                        public void onSuccess(int code, JSONObject data) {
-                            Ui.toast(AdminActivity.this, "تم تثبيت الإدارة في حسابك للأبد!");
-                            loadOverview();
-                        }
-                        @Override
-                        public void onError(int code, String message) {
-                            Ui.toast(AdminActivity.this, message);
-                        }
-                    });
-                }
-            })
-            .setNegativeButton("إلغاء", null)
-            .show();
-    }
-
     private void loadAiStudio() {
         contentBox.removeAllViews();
-        contentBox.addView(Ui.sub(this, "⏳ جاري تحميل استوديو OpenRouter AI...", 13.5f));
+        contentBox.addView(Ui.sub(this, Lang.t(this, "⏳ جاري تحميل استوديو OpenRouter AI...", "⏳ Chargement du Studio IA...", "⏳ Loading OpenRouter AI Studio..."), 13.5f));
 
         ApiClient.get(this, "/api/admin/ai/status", new ApiClient.Callback() {
             @Override
@@ -214,7 +228,12 @@ public class AdminActivity extends Activity {
             @Override
             public void onError(int code, String message) {
                 contentBox.removeAllViews();
-                contentBox.addView(Ui.title(AdminActivity.this, "⚠️ " + message, 14f));
+                contentBox.addView(Ui.errorRetryCard(AdminActivity.this, message, new Runnable() {
+                    @Override
+                    public void run() {
+                        loadAiStudio();
+                    }
+                }));
             }
         });
     }
@@ -224,23 +243,24 @@ public class AdminActivity extends Activity {
         JSONObject cfg = status.optJSONObject("settings");
         if (cfg == null) cfg = new JSONObject();
 
-        // Card 1: AI Status & Moderation Settings
         LinearLayout modCard = Ui.card(this);
-        modCard.addView(Ui.title(this, "🤖 إعدادات الرقابة الذكية (OpenRouter Free)", 15.5f));
-        modCard.addView(Ui.sub(this, hasKey ? "✅ مفتاح OPENROUTER_API_KEY مفعّل في السيرفر" : "⚠️ مفتاح OPENROUTER_API_KEY غير مضبوط في متغيرات Render (تعمل الحماية القاموسية التلقائية حالياً)", 12.5f));
+        modCard.addView(Ui.title(this, Lang.t(this, "🤖 الرقابة الذكية (OpenRouter Free)", "🤖 Modération IA (OpenRouter)", "🤖 Smart AI Moderation (OpenRouter)"), 15.5f));
+        modCard.addView(Ui.sub(this, hasKey
+            ? Lang.t(this, "✅ مفتاح OPENROUTER_API_KEY مفعّل في السيرفر", "✅ Clé OPENROUTER_API_KEY active", "✅ OPENROUTER_API_KEY configured")
+            : Lang.t(this, "⚠️ مفتاح OPENROUTER_API_KEY غير مضبوط في Render (الحماية القاموسية فعالة)", "⚠️ OPENROUTER_API_KEY non défini sur Render (filtre lexical actif)", "⚠️ OPENROUTER_API_KEY not set in Render (lexical filter active)"), 12.5f));
 
         final CheckBox cbMod = new CheckBox(this);
-        cbMod.setText("تفعيل فحص ومنع السب والكلام البذيء تلقائياً");
+        cbMod.setText(Lang.t(this, "منع السب والكلام البذيء تلقائياً", "Bloquer automatiquement les propos abusifs", "Auto-block profanity & abuse"));
         cbMod.setTextColor(Ui.textPrimary(this));
         cbMod.setChecked(cfg.optBoolean("moderation_enabled", true));
         modCard.addView(cbMod);
 
-        final EditText etModel = Ui.input(this, "النموذج المجاني (مثال: openrouter/free)", false, false);
+        final EditText etModel = Ui.input(this, "openrouter/free", false, false);
         etModel.setText(cfg.optString("model", "openrouter/free"));
         modCard.addView(etModel);
 
-        Button saveCfg = Ui.primaryButton(this, "💾 حفظ إعدادات الذكاء الاصطناعي");
-        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 40));
+        Button saveCfg = Ui.primaryButton(this, Lang.t(this, "💾 حفظ إعدادات الذكاء الاصطناعي", "💾 Enregistrer les paramètres IA", "💾 Save AI Settings"));
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         slp.topMargin = Ui.dp(this, 8);
         saveCfg.setLayoutParams(slp);
         saveCfg.setOnClickListener(new View.OnClickListener() {
@@ -254,7 +274,7 @@ public class AdminActivity extends Activity {
                     ApiClient.put(AdminActivity.this, "/api/admin/ai/settings", b, new ApiClient.Callback() {
                         @Override
                         public void onSuccess(int code, JSONObject res) {
-                            Ui.toast(AdminActivity.this, "تم حفظ إعدادات الذكاء الاصطناعي!");
+                            Ui.toast(AdminActivity.this, Lang.t(AdminActivity.this, "تم حفظ الإعدادات!", "Enregistré !", "Settings saved!"));
                         }
                         @Override
                         public void onError(int code, String message) {
@@ -266,8 +286,8 @@ public class AdminActivity extends Activity {
         });
         modCard.addView(saveCfg);
 
-        Button scanBtn = Ui.outlineButton(this, "🛡️ فحص منشورات وتعليقات الموقع الحالية");
-        LinearLayout.LayoutParams sclp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 38));
+        Button scanBtn = Ui.outlineButton(this, Lang.t(this, "🛡️ فحص منشورات وتعليقات الموقع الحالية", "🛡️ Analyser le contenu existant", "🛡️ Scan Existing Site Content"));
+        LinearLayout.LayoutParams sclp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         sclp.topMargin = Ui.dp(this, 6);
         scanBtn.setLayoutParams(sclp);
         scanBtn.setOnClickListener(new View.OnClickListener() {
@@ -276,7 +296,7 @@ public class AdminActivity extends Activity {
                 ApiClient.post(AdminActivity.this, "/api/admin/ai/scan-existing", new JSONObject(), new ApiClient.Callback() {
                     @Override
                     public void onSuccess(int code, JSONObject res) {
-                        Ui.toast(AdminActivity.this, "اكتمل الفحص! المخالفات المكتشفة: " + res.optInt("flagged_count", 0));
+                        Ui.toast(AdminActivity.this, "Flagged: " + res.optInt("flagged_count", 0));
                     }
                     @Override
                     public void onError(int code, String message) {
@@ -288,31 +308,29 @@ public class AdminActivity extends Activity {
         modCard.addView(scanBtn);
         contentBox.addView(modCard);
 
-        // Card 2: AI Post / Batch Posts Generator
+        // AI Post Generator
         LinearLayout postGen = Ui.card(this);
-        postGen.addView(Ui.title(this, "✍️ توليد ونشر منشورات بالذكاء الاصطناعي", 15.5f));
-        final EditText etTopic = Ui.input(this, "موضوع المنشورات (مثال: السياحة في سطيف وعين الفوارة)", false, true);
+        postGen.addView(Ui.title(this, Lang.t(this, "✍️ توليد ونشر منشورات بالذكاء الاصطناعي", "✍️ Générer & publier avec l'IA", "✍️ AI Post Generator"), 15.5f));
+        final EditText etTopic = Ui.input(this, Lang.t(this, "موضوع المنشورات (مثال: السياحة في سطيف)", "Sujet (ex : Tourisme à Sétif)", "Topic (e.g. Tourism in Sétif)"), false, true);
         postGen.addView(etTopic);
 
-        final EditText etCount = Ui.input(this, "عدد المنشورات (1 إلى 10)", false, false);
+        final EditText etCount = Ui.input(this, "1 - 10", false, false);
         etCount.setText("3");
         LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         clp.topMargin = Ui.dp(this, 8);
         etCount.setLayoutParams(clp);
         postGen.addView(etCount);
 
-        final Button btnGenPosts = Ui.goldButton(this, "✨ توليد ونشر المنشورات الآن");
-        LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 42));
+        final String genLabel = Lang.t(this, "✨ توليد ونشر المنشورات الآن", "✨ Générer & publier", "✨ Generate & Publish");
+        final Button btnGenPosts = Ui.goldButton(this, genLabel);
+        LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         glp.topMargin = Ui.dp(this, 8);
         btnGenPosts.setLayoutParams(glp);
         btnGenPosts.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 String topic = etTopic.getText().toString().trim();
-                if (topic.length() < 2) {
-                    Ui.toast(AdminActivity.this, "أدخل موضوع المنشورات أولاً.");
-                    return;
-                }
+                if (topic.length() < 2) return;
                 int cnt = 1;
                 try { cnt = Integer.parseInt(etCount.getText().toString().trim()); } catch (Exception ignored) {}
                 if (cnt < 1) cnt = 1;
@@ -324,19 +342,19 @@ public class AdminActivity extends Activity {
                     b.put("count", cnt);
                     b.put("publish_now", true);
                     btnGenPosts.setEnabled(false);
-                    btnGenPosts.setText("⏳ جاري التوليد والنشر...");
+                    btnGenPosts.setText("⏳ ...");
                     ApiClient.post(AdminActivity.this, "/api/admin/ai/generate-posts", b, new ApiClient.Callback() {
                         @Override
                         public void onSuccess(int code, JSONObject res) {
                             btnGenPosts.setEnabled(true);
-                            btnGenPosts.setText("✨ توليد ونشر المنشورات الآن");
-                            Ui.toast(AdminActivity.this, "تم توليد ونشر المنشورات بنجاح!");
+                            btnGenPosts.setText(genLabel);
+                            Ui.toast(AdminActivity.this, Lang.t(AdminActivity.this, "تم توليد ونشر المنشورات!", "Publications créées !", "Posts published!"));
                             etTopic.setText("");
                         }
                         @Override
                         public void onError(int code, String message) {
                             btnGenPosts.setEnabled(true);
-                            btnGenPosts.setText("✨ توليد ونشر المنشورات الآن");
+                            btnGenPosts.setText(genLabel);
                             Ui.toast(AdminActivity.this, message);
                         }
                     });
@@ -345,70 +363,11 @@ public class AdminActivity extends Activity {
         });
         postGen.addView(btnGenPosts);
         contentBox.addView(postGen);
-
-        // Card 3: AI Group + Starter Posts Generator
-        LinearLayout grpGen = Ui.card(this);
-        grpGen.addView(Ui.title(this, "🏛️ إنشاء مجموعات ذكية مع منشورات افتتاحية", 15.5f));
-        final EditText etGrpTopic = Ui.input(this, "مجال المجموعات (مثال: طلاب جامعة فرحات عباس سطيف)", false, true);
-        grpGen.addView(etGrpTopic);
-
-        final EditText etGrpCount = Ui.input(this, "عدد المجموعات (1 إلى 5)", false, false);
-        etGrpCount.setText("1");
-        LinearLayout.LayoutParams gclp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        gclp.topMargin = Ui.dp(this, 8);
-        etGrpCount.setLayoutParams(gclp);
-        grpGen.addView(etGrpCount);
-
-        final Button btnGenGroups = Ui.primaryButton(this, "🏛️ إنشاء المجموعات بالذكاء الاصطناعي");
-        LinearLayout.LayoutParams gblp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 42));
-        gblp.topMargin = Ui.dp(this, 8);
-        btnGenGroups.setLayoutParams(gblp);
-        btnGenGroups.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                String topic = etGrpTopic.getText().toString().trim();
-                if (topic.length() < 2) {
-                    Ui.toast(AdminActivity.this, "أدخل مجال المجموعة أولاً.");
-                    return;
-                }
-                int cnt = 1;
-                try { cnt = Integer.parseInt(etGrpCount.getText().toString().trim()); } catch (Exception ignored) {}
-                if (cnt < 1) cnt = 1;
-                if (cnt > 5) cnt = 5;
-
-                try {
-                    JSONObject b = new JSONObject();
-                    b.put("topic", topic);
-                    b.put("count", cnt);
-                    b.put("privacy", "public");
-                    b.put("with_starter_posts", true);
-                    btnGenGroups.setEnabled(false);
-                    btnGenGroups.setText("⏳ جاري الإنشاء...");
-                    ApiClient.post(AdminActivity.this, "/api/admin/ai/generate-groups", b, new ApiClient.Callback() {
-                        @Override
-                        public void onSuccess(int code, JSONObject res) {
-                            btnGenGroups.setEnabled(true);
-                            btnGenGroups.setText("🏛️ إنشاء المجموعات بالذكاء الاصطناعي");
-                            Ui.toast(AdminActivity.this, "تم إنشاء المجموعات ومنشوراتها بنجاح!");
-                            etGrpTopic.setText("");
-                        }
-                        @Override
-                        public void onError(int code, String message) {
-                            btnGenGroups.setEnabled(true);
-                            btnGenGroups.setText("🏛️ إنشاء المجموعات بالذكاء الاصطناعي");
-                            Ui.toast(AdminActivity.this, message);
-                        }
-                    });
-                } catch (Exception ignored) {}
-            }
-        });
-        grpGen.addView(btnGenGroups);
-        contentBox.addView(grpGen);
     }
 
     private void loadModeration() {
         contentBox.removeAllViews();
-        contentBox.addView(Ui.sub(this, "⏳ جاري جلب البلاغات والأعضاء...", 13.5f));
+        contentBox.addView(Ui.sub(this, Lang.t(this, "⏳ جاري جلب البلاغات والأعضاء...", "⏳ Chargement...", "⏳ Loading..."), 13.5f));
 
         ApiClient.get(this, "/api/admin/reports", new ApiClient.Callback() {
             @Override
@@ -416,23 +375,23 @@ public class AdminActivity extends Activity {
                 contentBox.removeAllViews();
                 JSONArray reps = repData.optJSONArray("reports");
                 LinearLayout repCard = Ui.card(AdminActivity.this);
-                repCard.addView(Ui.title(AdminActivity.this, "⚖️ البلاغات المفتوحة (" + (reps != null ? reps.length() : 0) + ")", 15.5f));
+                repCard.addView(Ui.title(AdminActivity.this, "⚖️ " + Lang.t(AdminActivity.this, "البلاغات المفتوحة", "Signalements ouverts", "Open Reports") + " (" + (reps != null ? reps.length() : 0) + ")", 15.5f));
                 if (reps == null || reps.length() == 0) {
-                    repCard.addView(Ui.sub(AdminActivity.this, "✅ لا توجد بلاغات معلقة حالياً.", 13f));
+                    repCard.addView(Ui.sub(AdminActivity.this, Lang.t(AdminActivity.this, "✅ لا توجد بلاغات معلقة.", "✅ Aucun signalement en attente.", "✅ No pending reports."), 13f));
                 } else {
                     for (int i = 0; i < reps.length(); i++) {
                         final JSONObject r = reps.optJSONObject(i);
-                        if (r == null || !"open".equals(r.optString("status", "open"))) continue;
+                        if (r == null) continue;
                         final int rid = r.optInt("id");
 
                         LinearLayout row = new LinearLayout(AdminActivity.this);
                         row.setOrientation(LinearLayout.VERTICAL);
                         row.setPadding(0, Ui.dp(AdminActivity.this, 8), 0, Ui.dp(AdminActivity.this, 8));
-                        row.addView(Ui.title(AdminActivity.this, "🚩 " + r.optString("reason", "بلاغ"), 13.5f));
+                        row.addView(Ui.title(AdminActivity.this, "🚩 " + r.optString("reason", "Report"), 13.5f));
 
                         LinearLayout act = new LinearLayout(AdminActivity.this);
                         act.setOrientation(LinearLayout.HORIZONTAL);
-                        Button delTarget = Ui.dangerButton(AdminActivity.this, "🗑️ حذف المحتوى");
+                        Button delTarget = Ui.dangerButton(AdminActivity.this, Lang.t(AdminActivity.this, "🗑️ حذف المحتوى", "🗑️ Supprimer", "🗑️ Delete Target"));
                         delTarget.setOnClickListener(new View.OnClickListener() {
                             @Override
                             public void onClick(View v) {
@@ -441,7 +400,7 @@ public class AdminActivity extends Activity {
                         });
                         act.addView(delTarget);
 
-                        Button dismiss = Ui.outlineButton(AdminActivity.this, "تجاهل البلاغ");
+                        Button dismiss = Ui.outlineButton(AdminActivity.this, Lang.t(AdminActivity.this, "تجاهل", "Ignorer", "Dismiss"));
                         LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
                         dlp.setMarginStart(Ui.dp(AdminActivity.this, 6));
                         dismiss.setLayoutParams(dlp);
@@ -463,7 +422,12 @@ public class AdminActivity extends Activity {
             @Override
             public void onError(int code, String message) {
                 contentBox.removeAllViews();
-                contentBox.addView(Ui.title(AdminActivity.this, "⚠️ " + message, 14f));
+                contentBox.addView(Ui.errorRetryCard(AdminActivity.this, message, new Runnable() {
+                    @Override
+                    public void run() {
+                        loadModeration();
+                    }
+                }));
             }
         });
     }
@@ -475,7 +439,6 @@ public class AdminActivity extends Activity {
             ApiClient.post(this, "/api/admin/reports/" + id + "/resolve", b, new ApiClient.Callback() {
                 @Override
                 public void onSuccess(int code, JSONObject data) {
-                    Ui.toast(AdminActivity.this, "تمت معالجة البلاغ.");
                     loadModeration();
                 }
                 @Override
@@ -492,44 +455,52 @@ public class AdminActivity extends Activity {
             public void onSuccess(int code, JSONObject data) {
                 JSONArray users = data.optJSONArray("users");
                 LinearLayout uCard = Ui.card(AdminActivity.this);
-                uCard.addView(Ui.title(AdminActivity.this, "👥 إدارة الأعضاء (" + (users != null ? users.length() : 0) + ")", 15.5f));
+                uCard.addView(Ui.title(AdminActivity.this, "👥 " + Lang.t(AdminActivity.this, "إدارة الأعضاء", "Gestion des membres", "Manage Members") + " (" + (users != null ? users.length() : 0) + ")", 15.5f));
                 if (users != null) {
-                    for (int i = 0; i < Math.min(users.length(), 30); i++) {
+                    int myId = ApiClient.getCachedUser(AdminActivity.this).optInt("id", 0);
+                    for (int i = 0; i < Math.min(users.length(), 40); i++) {
                         final JSONObject u = users.optJSONObject(i);
                         if (u == null) continue;
                         final int uid = u.optInt("id");
-                        final boolean banned = u.optBoolean("is_banned", false);
+                        final boolean isFounder = u.optBoolean("is_super_admin", false) || uid == myId;
+                        final String statusStr = u.optString("account_status", "active");
+                        final boolean restricted = !"active".equals(statusStr);
 
                         LinearLayout row = new LinearLayout(AdminActivity.this);
                         row.setOrientation(LinearLayout.HORIZONTAL);
                         row.setGravity(Gravity.CENTER_VERTICAL);
                         row.setPadding(0, Ui.dp(AdminActivity.this, 6), 0, Ui.dp(AdminActivity.this, 6));
 
-                        TextView tv = Ui.title(AdminActivity.this, u.optString("name", "") + " (" + u.optString("role", "member") + ")", 13f);
+                        String tag = isFounder ? " 👑" : "";
+                        TextView tv = Ui.title(AdminActivity.this, u.optString("name", "") + tag, 13.5f);
                         tv.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
                         row.addView(tv);
 
-                        Button bBtn = banned ? Ui.primaryButton(AdminActivity.this, "فك الحظر") : Ui.dangerButton(AdminActivity.this, "حظر");
-                        bBtn.setOnClickListener(new View.OnClickListener() {
-                            @Override
-                            public void onClick(View v) {
-                                try {
-                                    JSONObject p = new JSONObject();
-                                    p.put("is_banned", !banned);
-                                    ApiClient.put(AdminActivity.this, "/api/admin/users/" + uid + "/status", p, new ApiClient.Callback() {
-                                        @Override
-                                        public void onSuccess(int code, JSONObject res) {
-                                            loadModeration();
-                                        }
-                                        @Override
-                                        public void onError(int code, String message) {
-                                            Ui.toast(AdminActivity.this, message);
-                                        }
-                                    });
-                                } catch (Exception ignored) {}
-                            }
-                        });
-                        row.addView(bBtn);
+                        if (!isFounder) {
+                            Button bBtn = restricted
+                                ? Ui.primaryButton(AdminActivity.this, Lang.t(AdminActivity.this, "تفعيل", "Activer", "Activate"))
+                                : Ui.dangerButton(AdminActivity.this, Lang.t(AdminActivity.this, "حظر", "Bannir", "Ban"));
+                            bBtn.setOnClickListener(new View.OnClickListener() {
+                                @Override
+                                public void onClick(View v) {
+                                    try {
+                                        JSONObject p = new JSONObject();
+                                        p.put("account_status", restricted ? "active" : "banned");
+                                        ApiClient.put(AdminActivity.this, "/api/admin/users/" + uid + "/status", p, new ApiClient.Callback() {
+                                            @Override
+                                            public void onSuccess(int code, JSONObject res) {
+                                                loadModeration();
+                                            }
+                                            @Override
+                                            public void onError(int code, String message) {
+                                                Ui.toast(AdminActivity.this, message);
+                                            }
+                                        });
+                                    } catch (Exception ignored) {}
+                                }
+                            });
+                            row.addView(bBtn);
+                        }
                         uCard.addView(row);
                     }
                 }

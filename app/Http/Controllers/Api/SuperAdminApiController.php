@@ -35,28 +35,38 @@ class SuperAdminApiController extends Controller
 
         $totalPosts = Post::count();
         $totalComments = Comment::count();
-        // Aggregate message count ONLY (private message contents are strictly protected)
         $totalMessages = Message::count();
         $totalPages = Page::count();
         $totalGroups = Group::count();
         $openReports = Report::whereIn('status', ['new', 'in_review'])->count();
         $reportedPosts = Report::where('target_type', 'post')->whereIn('status', ['new', 'in_review'])->count();
 
+        // Batch 7-day growth in 4 grouped queries instead of 28 sequential remote round-trips
+        $since = now()->subDays(6)->startOfDay();
+        $userByDay = User::where('created_at', '>=', $since)
+            ->selectRaw('DATE(created_at) as d, COUNT(*) as c')->groupBy('d')->pluck('c', 'd')->all();
+        $postByDay = Post::where('created_at', '>=', $since)
+            ->selectRaw('DATE(created_at) as d, COUNT(*) as c')->groupBy('d')->pluck('c', 'd')->all();
+        $commentByDay = Comment::where('created_at', '>=', $since)
+            ->selectRaw('DATE(created_at) as d, COUNT(*) as c')->groupBy('d')->pluck('c', 'd')->all();
+        $reportByDay = Report::where('created_at', '>=', $since)
+            ->selectRaw('DATE(created_at) as d, COUNT(*) as c')->groupBy('d')->pluck('c', 'd')->all();
+
         $growth = [];
         for ($i = 6; $i >= 0; $i--) {
-            $start = now()->subDays($i)->startOfDay();
-            $end = now()->subDays($i)->endOfDay();
+            $day = now()->subDays($i)->startOfDay();
+            $dKey = $day->format('Y-m-d');
             $growth[] = [
-                'date' => $start->format('Y-m-d'),
-                'label' => $start->format('d/m'),
-                'users' => User::whereBetween('created_at', [$start, $end])->count(),
-                'posts' => Post::whereBetween('created_at', [$start, $end])->count(),
-                'comments' => Comment::whereBetween('created_at', [$start, $end])->count(),
-                'reports' => Report::whereBetween('created_at', [$start, $end])->count(),
+                'date' => $dKey,
+                'label' => $day->format('d/m'),
+                'users' => isset($userByDay[$dKey]) ? (int) $userByDay[$dKey] : 0,
+                'posts' => isset($postByDay[$dKey]) ? (int) $postByDay[$dKey] : 0,
+                'comments' => isset($commentByDay[$dKey]) ? (int) $commentByDay[$dKey] : 0,
+                'reports' => isset($reportByDay[$dKey]) ? (int) $reportByDay[$dKey] : 0,
             ];
         }
 
-        $recentAudit = AuditLog::with('actor')
+        $recentAudit = AuditLog::with('actor.userRoles.role')
             ->orderBy('created_at', 'desc')
             ->limit(15)
             ->get()
@@ -64,22 +74,26 @@ class SuperAdminApiController extends Controller
                 return self::serializeAudit($log);
             })->values();
 
+        $metrics = [
+            'total_users' => $totalUsers,
+            'active_users_24h' => $activeUsers24h,
+            'online_now' => $onlineNow,
+            'online_users' => $onlineNow,
+            'new_users_7d' => $newUsers7d,
+            'banned_accounts' => $bannedOrRestricted,
+            'total_posts' => $totalPosts,
+            'total_comments' => $totalComments,
+            'total_messages' => $totalMessages,
+            'total_pages' => $totalPages,
+            'total_groups' => $totalGroups,
+            'open_reports' => $openReports,
+            'reported_posts' => $reportedPosts,
+        ];
+
         return response()->json([
-            'open_super_admin_unlocked' => RbacService::isOpenSuperAdminUnlocked(),
-            'metrics' => [
-                'total_users' => $totalUsers,
-                'active_users_24h' => $activeUsers24h,
-                'online_now' => $onlineNow,
-                'new_users_7d' => $newUsers7d,
-                'banned_accounts' => $bannedOrRestricted,
-                'total_posts' => $totalPosts,
-                'total_comments' => $totalComments,
-                'total_messages' => $totalMessages,
-                'total_pages' => $totalPages,
-                'total_groups' => $totalGroups,
-                'open_reports' => $openReports,
-                'reported_posts' => $reportedPosts,
-            ],
+            'open_super_admin_unlocked' => false,
+            'metrics' => $metrics,
+            'kpis' => $metrics,
             'growth_chart' => $growth,
             'recent_audit' => $recentAudit,
         ]);
@@ -196,8 +210,9 @@ class SuperAdminApiController extends Controller
 
         $action = $validated['action'];
 
-        if ((int) $target->id === (int) $actor->id && in_array($action, ['disable', 'suspend', 'ban', 'delete'], true)) {
-            return response()->json(['message' => 'Cannot disable, ban, or delete your own Super Admin account.'], 422);
+        if (((int) $target->id === (int) $actor->id || RbacService::isFirstCreatedUser((int) $target->id))
+            && in_array($action, ['disable', 'suspend', 'ban', 'delete'], true)) {
+            return response()->json(['message' => 'Cannot disable, ban, or delete the founder Super Admin account.'], 422);
         }
 
         if ($action === 'delete') {
@@ -209,12 +224,11 @@ class SuperAdminApiController extends Controller
 
         if ($action === 'set_role') {
             $newRole = $validated['role'] ?? 'regular_user';
-            if ((int) $target->id === (int) $actor->id && $newRole !== 'super_admin') {
-                $superRole = Role::where('slug', 'super_admin')->first();
-                $superCount = $superRole ? UserRole::where('role_id', $superRole->id)->where('scope_type', 'platform')->count() : 0;
-                if ($superCount <= 1) {
-                    return response()->json(['message' => 'Cannot remove the last Super Admin role.'], 422);
-                }
+            if ($newRole === 'super_admin' && !RbacService::isFirstCreatedUser((int) $target->id)) {
+                return response()->json(['message' => 'Super Admin role is exclusively reserved for the first created account.'], 422);
+            }
+            if (RbacService::isFirstCreatedUser((int) $target->id) && $newRole !== 'super_admin') {
+                return response()->json(['message' => 'Cannot remove Super Admin from the first created account.'], 422);
             }
             $oldRoles = $target->platformRoles();
             RbacService::setPlatformRole($target, $newRole, $actor->id);
@@ -713,6 +727,19 @@ class SuperAdminApiController extends Controller
         ]);
     }
 
+    public function updateUserStatus(Request $request, $userId)
+    {
+        $status = (string) $request->input('status', 'active');
+        $map = [
+            'active' => 'activate',
+            'suspended' => 'suspend',
+            'banned' => 'ban',
+            'disabled' => 'disable',
+        ];
+        $request->merge(['action' => $map[$status] ?? 'activate']);
+        return $this->userAction($request, $userId);
+    }
+
     public function updateSettings(Request $request)
     {
         $actor = $request->user();
@@ -739,6 +766,9 @@ class SuperAdminApiController extends Controller
             if ($request->exists($key)) {
                 $payload[$key] = $request->input($key);
             }
+        }
+        if ($request->exists('ai_selected_model') && !isset($payload['ai_openrouter_model'])) {
+            $payload['ai_openrouter_model'] = $request->input('ai_selected_model');
         }
 
         $updated = PlatformSettingService::updateMany($payload, $actor->id);

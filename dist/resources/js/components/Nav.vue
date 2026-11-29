@@ -129,8 +129,9 @@
                     <span>{{ $t('nav_my_dashboard') }}</span>
                 </router-link>
 
-                <!-- Language Switcher -->
-                <div class="flex items-center rounded-xl border border-slate-300 dark:border-slate-700 overflow-hidden text-[11px] font-extrabold">
+                <!-- Language Switcher (🌐 Languages Button) -->
+                <div class="flex items-center rounded-xl border border-slate-300 dark:border-slate-700 overflow-hidden text-[11px] font-extrabold shadow-sm" title="اللغات / Langues / Languages">
+                    <span class="px-1.5 py-1 bg-slate-100 dark:bg-slate-900 text-xs">🌐</span>
                     <button
                         @click="$store.dispatch('changeLocale', 'ar')"
                         class="px-2 py-1 transition"

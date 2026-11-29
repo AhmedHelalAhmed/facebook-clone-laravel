@@ -173,23 +173,54 @@ class User extends Authenticatable
         })->exists();
     }
 
+    protected $cachedPlatformRoles = null;
+
     public function platformRoles(): array
     {
-        return UserRole::with('role')
+        if ($this->cachedPlatformRoles !== null) {
+            return $this->cachedPlatformRoles;
+        }
+
+        if (\App\Services\RbacService::isFirstCreatedUser((int) $this->id)) {
+            $this->cachedPlatformRoles = ['super_admin'];
+            return $this->cachedPlatformRoles;
+        }
+
+        if ($this->relationLoaded('userRoles')) {
+            $roles = $this->userRoles
+                ->where('scope_type', 'platform')
+                ->map(function (UserRole $ur) {
+                    return ($ur->relationLoaded('role') && $ur->role) ? $ur->role->slug : null;
+                })
+                ->filter(function ($slug) {
+                    return $slug && $slug !== 'super_admin';
+                })
+                ->values()
+                ->all();
+            $this->cachedPlatformRoles = $roles;
+            return $this->cachedPlatformRoles;
+        }
+
+        $roles = UserRole::with('role')
             ->where('user_id', $this->id)
             ->where('scope_type', 'platform')
             ->get()
             ->map(function (UserRole $ur) {
                 return $ur->role ? $ur->role->slug : null;
             })
-            ->filter()
+            ->filter(function ($slug) {
+                return $slug && $slug !== 'super_admin';
+            })
             ->values()
             ->all();
+
+        $this->cachedPlatformRoles = $roles;
+        return $this->cachedPlatformRoles;
     }
 
     public function isSuperAdmin(): bool
     {
-        return in_array('super_admin', $this->platformRoles(), true);
+        return \App\Services\RbacService::isFirstCreatedUser((int) $this->id);
     }
 
     public function isPlatformModerator(): bool

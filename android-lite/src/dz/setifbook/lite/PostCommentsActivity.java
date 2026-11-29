@@ -37,7 +37,7 @@ public class PostCommentsActivity extends Activity {
     }
 
     private void buildUi() {
-        getWindow().getDecorView().setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        Lang.applyDirection(this);
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -51,7 +51,7 @@ public class PostCommentsActivity extends Activity {
         int p = Ui.dp(this, 10);
         top.setPadding(p, p, p, p);
 
-        Button back = Ui.goldButton(this, "→ رجوع");
+        Button back = Ui.goldButton(this, Lang.t(this, "→ رجوع", "← Retour", "← Back"));
         back.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -189,7 +189,7 @@ public class PostCommentsActivity extends Activity {
         nameTv.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         head.addView(nameTv);
 
-        head.addView(Ui.sub(this, Ui.shortTime(c.optString("created_at", "")), 11f));
+        head.addView(Ui.sub(this, Ui.shortTime(this, c.optString("created_at", "")), 11f));
         card.addView(head);
 
         TextView bodyTv = new TextView(this);

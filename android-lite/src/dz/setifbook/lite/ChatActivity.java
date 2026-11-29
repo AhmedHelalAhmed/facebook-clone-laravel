@@ -77,7 +77,7 @@ public class ChatActivity extends Activity {
     }
 
     private void buildLayout() {
-        getWindow().getDecorView().setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        Lang.applyDirection(this);
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -92,8 +92,8 @@ public class ChatActivity extends Activity {
         int hp = Ui.dp(this, 10);
         topBar.setPadding(hp, hp, hp, hp);
 
-        Button backBtn = Ui.goldButton(this, "→ رجوع");
-        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(this, 36));
+        Button backBtn = Ui.goldButton(this, Lang.t(this, "→ رجوع", "← Retour", "← Back"));
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         blp.setMarginEnd(Ui.dp(this, 8));
         backBtn.setLayoutParams(blp);
         backBtn.setOnClickListener(new View.OnClickListener() {
@@ -264,7 +264,7 @@ public class ChatActivity extends Activity {
             String body = m.optString("body", "");
             final String img = m.optString("image", m.optString("media_image", ""));
             boolean isRead = m.optBoolean("is_read", false);
-            String time = Ui.shortTime(m.optString("created_at", ""));
+            String time = Ui.shortTime(this, m.optString("created_at", ""));
 
             LinearLayout row = new LinearLayout(this);
             row.setOrientation(LinearLayout.HORIZONTAL);

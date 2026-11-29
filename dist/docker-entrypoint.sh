@@ -129,26 +129,60 @@ fi
 # 6. Run package discovery
 php artisan package:discover --ansi
 
-# 7. Generate Laravel Passport encryption keys if not present
+# 7. Run database migrations automatically (non-fatal if external DB is not reachable yet)
+php artisan config:clear --ansi || true
+php artisan route:clear --ansi || true
+php artisan view:clear --ansi || true
+
+php artisan migrate --force --ansi || echo "Warning: Database migration could not run yet. Verify database credentials."
+
+# 8. Persist / Restore Laravel Passport RSA keys in DB so mobile tokens survive container redeploys
+php -r '
+require "/var/www/app/vendor/autoload.php";
+$app = require "/var/www/app/bootstrap/app.php";
+$app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
+try {
+    $privRow = DB::table("platform_settings")->where("key", "passport_oauth_private_key")->first();
+    $pubRow  = DB::table("platform_settings")->where("key", "passport_oauth_public_key")->first();
+    if ($privRow && $pubRow && !empty($privRow->value) && !empty($pubRow->value)) {
+        file_put_contents("/var/www/app/storage/oauth-private.key", base64_decode($privRow->value));
+        file_put_contents("/var/www/app/storage/oauth-public.key", base64_decode($pubRow->value));
+    }
+} catch (Throwable $e) {}
+' || true
+
 if [ -z "${PASSPORT_PRIVATE_KEY:-}" ] && { [ ! -f storage/oauth-private.key ] || [ ! -f storage/oauth-public.key ]; }; then
     php artisan passport:keys --force --ansi
 fi
+
+php -r '
+require "/var/www/app/vendor/autoload.php";
+$app = require "/var/www/app/bootstrap/app.php";
+$app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
+try {
+    if (file_exists("/var/www/app/storage/oauth-private.key") && file_exists("/var/www/app/storage/oauth-public.key")) {
+        $priv = base64_encode(file_get_contents("/var/www/app/storage/oauth-private.key"));
+        $pub  = base64_encode(file_get_contents("/var/www/app/storage/oauth-public.key"));
+        $now = date("Y-m-d H:i:s");
+        if (!DB::table("platform_settings")->where("key", "passport_oauth_private_key")->exists()) {
+            DB::table("platform_settings")->insert(["key" => "passport_oauth_private_key", "value" => $priv, "group" => "internal_keys", "created_at" => $now, "updated_at" => $now]);
+        }
+        if (!DB::table("platform_settings")->where("key", "passport_oauth_public_key")->exists()) {
+            DB::table("platform_settings")->insert(["key" => "passport_oauth_public_key", "value" => $pub, "group" => "internal_keys", "created_at" => $now, "updated_at" => $now]);
+        }
+    }
+} catch (Throwable $e) {}
+' || true
 
 if [ -f storage/oauth-private.key ]; then
     chmod 600 storage/oauth-private.key storage/oauth-public.key || true
 fi
 
-# 8. Clear stale caches and set proper permissions for Apache (www-data)
-php artisan config:clear --ansi || true
-php artisan route:clear --ansi || true
-php artisan view:clear --ansi || true
+# 9. Build production config & view caches for maximum PHP response speed
+php artisan config:cache --ansi || true
+php artisan view:cache --ansi || true
 
 chown -R www-data:www-data storage bootstrap/cache database public/uploads .env || true
-
-# 9. Run database migrations automatically (non-fatal if external DB is not reachable yet)
-php artisan migrate --force --ansi || echo "Warning: Database migration could not run yet. Verify database credentials."
-
-chown -R www-data:www-data storage bootstrap/cache database public/uploads || true
 
 echo "Starting Apache on 0.0.0.0:${LISTEN_PORT}..."
 exec apache2-foreground

@@ -68,30 +68,79 @@ class MessengerApiController extends Controller
     {
         $viewer = $request->user();
 
+        $friendIds = $viewer->friendIds();
+        $onlineFriends = empty($friendIds) ? [] : User::with('userRoles.role')
+            ->whereIn('id', $friendIds)
+            ->where('last_seen_at', '>=', now()->subMinutes(2))
+            ->limit(30)
+            ->get()
+            ->map(function (User $u) {
+                return $u->toSummaryArray();
+            })
+            ->values();
+
         $convIds = ConversationMember::where('user_id', $viewer->id)
             ->whereNull('deleted_at')
             ->pluck('conversation_id')
             ->all();
 
         if (empty($convIds)) {
-            return response()->json(['conversations' => []]);
+            return response()->json([
+                'conversations' => [],
+                'online_friends' => $onlineFriends,
+            ]);
         }
 
-        $convs = Conversation::with(['members.user'])
+        $convs = Conversation::with(['members.user.userRoles.role'])
             ->whereIn('id', $convIds)
             ->orderBy('last_message_at', 'desc')
             ->orderBy('id', 'desc')
             ->get();
 
+        // Batch unread counts & latest message IDs across all conversations in 2 fast queries
+        $unreadByConv = Message::whereIn('conversation_id', $convIds)
+            ->where('sender_id', '!=', $viewer->id)
+            ->whereNull('read_at')
+            ->selectRaw('conversation_id, COUNT(*) as c')
+            ->groupBy('conversation_id')
+            ->pluck('c', 'conversation_id')
+            ->all();
+
+        $lastIds = Message::whereIn('conversation_id', $convIds)
+            ->selectRaw('MAX(id) as max_id')
+            ->groupBy('conversation_id')
+            ->pluck('max_id')
+            ->all();
+
+        $lastMessagesMap = empty($lastIds) ? collect() : Message::whereIn('id', $lastIds)
+            ->get()
+            ->keyBy('conversation_id');
+
         $formatted = [];
         foreach ($convs as $conv) {
-            $item = $this->formatConversation($conv, $viewer);
-            if ($item) {
-                $formatted[] = $item;
-            }
+            $myMember = $conv->members->firstWhere('user_id', $viewer->id);
+            if (!$myMember) continue;
+
+            $partnerMember = $conv->members->first(function ($m) use ($viewer) {
+                return (int) $m->user_id !== (int) $viewer->id;
+            });
+            $partner = ($partnerMember && $partnerMember->user) ? $partnerMember->user : null;
+            if (!$partner) continue;
+
+            $lastMsg = $lastMessagesMap->get($conv->id);
+            $formatted[] = [
+                'id' => (int) $conv->id,
+                'partner' => $partner->toSummaryArray(),
+                'last_message' => $lastMsg ? $this->formatMessage($lastMsg) : null,
+                'unread_count' => isset($unreadByConv[$conv->id]) ? (int) $unreadByConv[$conv->id] : 0,
+                'last_message_at' => $conv->last_message_at ? $conv->last_message_at->toIso8601String() : ($conv->updated_at ? $conv->updated_at->toIso8601String() : null),
+            ];
         }
 
-        return response()->json(['conversations' => $formatted]);
+        return response()->json([
+            'conversations' => $formatted,
+            'online_friends' => $onlineFriends,
+        ]);
     }
 
     public function openDirect(Request $request)

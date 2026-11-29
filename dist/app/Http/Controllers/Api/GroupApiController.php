@@ -339,6 +339,13 @@ class GroupApiController extends Controller
         ]);
     }
 
+    public function respondMemberRequestAction(Request $request, $groupId, $memberUserId, $action)
+    {
+        $mapped = $action === 'accept' ? 'approve' : $action;
+        $request->merge(['action' => $mapped]);
+        return $this->respondMemberRequest($request, $groupId, $memberUserId);
+    }
+
     public function respondMemberRequest(Request $request, $groupId, $memberUserId)
     {
         $viewer = $request->user();

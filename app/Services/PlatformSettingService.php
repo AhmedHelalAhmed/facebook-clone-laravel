@@ -3,9 +3,12 @@
 namespace App\Services;
 
 use App\PlatformSetting;
+use Illuminate\Support\Facades\Cache;
 
 class PlatformSettingService
 {
+    private static $memo = null;
+
     public static function defaults(): array
     {
         return [
@@ -18,32 +21,52 @@ class PlatformSettingService
             'max_post_length' => ['value' => '5000', 'group' => 'content'],
             'block_banned_words' => ['value' => '1', 'group' => 'moderation'],
             'banned_words' => ['value' => '', 'group' => 'moderation'],
-            // Open Super Admin Grant Mode (active until permanently locked by the owner)
-            'open_super_admin_locked_forever' => ['value' => '0', 'group' => 'security'],
+            // Super Admin is strictly restricted to the first created account forever
+            'open_super_admin_locked_forever' => ['value' => '1', 'group' => 'security'],
             // OpenRouter AI Moderation & Generation Settings
             'ai_moderation_enabled' => ['value' => '1', 'group' => 'ai'],
-            'ai_moderation_action' => ['value' => 'block', 'group' => 'ai'], // block | hide_and_report | report_only
-            'ai_strictness' => ['value' => 'medium', 'group' => 'ai'], // low | medium | high
+            'ai_moderation_action' => ['value' => 'block', 'group' => 'ai'],
+            'ai_strictness' => ['value' => 'medium', 'group' => 'ai'],
             'ai_openrouter_model' => ['value' => 'openrouter/free', 'group' => 'ai'],
         ];
     }
 
+    private static function rawMap(): array
+    {
+        if (self::$memo !== null) {
+            return self::$memo;
+        }
+
+        self::$memo = Cache::remember('platform_settings_raw_v4', 300, function () {
+            $defaults = self::defaults();
+            $map = [];
+            foreach ($defaults as $k => $meta) {
+                $map[$k] = (string) $meta['value'];
+            }
+            try {
+                $rows = PlatformSetting::where('group', '!=', 'internal_keys')->get(['key', 'value']);
+                foreach ($rows as $row) {
+                    $map[$row->key] = (string) $row->value;
+                }
+            } catch (\Throwable $e) {}
+            // Always keep open_super_admin_locked_forever = '1'
+            $map['open_super_admin_locked_forever'] = '1';
+            return $map;
+        });
+
+        return self::$memo;
+    }
+
+    public static function clearCache(): void
+    {
+        self::$memo = null;
+        Cache::forget('platform_settings_raw_v4');
+    }
+
     public static function all(): array
     {
-        $defaults = self::defaults();
-        $stored = PlatformSetting::all()->keyBy('key');
+        $result = self::rawMap();
 
-        $result = [];
-        foreach ($defaults as $key => $meta) {
-            $result[$key] = $stored->has($key) ? (string) $stored->get($key)->value : $meta['value'];
-        }
-        foreach ($stored as $key => $row) {
-            if (!array_key_exists($key, $result)) {
-                $result[$key] = (string) $row->value;
-            }
-        }
-
-        // Convert boolean flags to clean booleans where expected by frontend
         foreach (['registration_enabled', 'allow_friend_requests_global', 'notifications_enabled', 'block_banned_words', 'open_super_admin_locked_forever', 'ai_moderation_enabled'] as $bKey) {
             if (array_key_exists($bKey, $result)) {
                 $result[$bKey] = in_array(strtolower((string) $result[$bKey]), ['1', 'true', 'yes', 'on'], true);
@@ -58,12 +81,8 @@ class PlatformSettingService
 
     public static function get(string $key, $default = null)
     {
-        $row = PlatformSetting::where('key', $key)->first();
-        if ($row) {
-            return (string) $row->value;
-        }
-        $defaults = self::defaults();
-        return $defaults[$key]['value'] ?? $default;
+        $map = self::rawMap();
+        return array_key_exists($key, $map) ? $map[$key] : $default;
     }
 
     public static function getBool(string $key, bool $default = true): bool
@@ -76,11 +95,10 @@ class PlatformSettingService
     {
         $defaults = self::defaults();
         foreach ($values as $key => $val) {
-            if (!is_string($key) || $key === '') {
+            if (!is_string($key) || $key === '' || strpos($key, 'passport_oauth_') === 0) {
                 continue;
             }
-            // Once open_super_admin_locked_forever is '1', NEVER allow unlocking it again!
-            if ($key === 'open_super_admin_locked_forever' && self::getBool('open_super_admin_locked_forever', false)) {
+            if ($key === 'open_super_admin_locked_forever') {
                 continue;
             }
 
@@ -96,6 +114,7 @@ class PlatformSettingService
                 ]
             );
         }
+        self::clearCache();
         return self::all();
     }
 
