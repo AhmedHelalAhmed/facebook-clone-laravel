@@ -2,10 +2,13 @@
 
 use Illuminate\Support\Facades\Route;
 
-// Public health & Android Lite auto-discovery endpoint
+// Public health & Android Lite auto-discovery + Native Mobile Token Auth endpoints
 Route::get('/ping-lite', 'AppController@pingLite');
+Route::post('/mobile/login', 'Api\MobileAuthApiController@login');
+Route::post('/mobile/register', 'Api\MobileAuthApiController@register');
 
 Route::middleware('auth:api')->namespace('Api')->group(function () {
+    Route::post('/mobile/logout', 'MobileAuthApiController@logout');
     // 1. Current User & Profiles
     Route::get('/me', 'ProfileApiController@me');
     Route::post('/me', 'ProfileApiController@update');
