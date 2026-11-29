@@ -151,6 +151,23 @@
                     </button>
                 </div>
 
+                <!-- Android APK Download (on Web) OR Lite Server Settings (inside Android Lite App) -->
+                <button
+                    v-if="isAndroidLite"
+                    @click="openNativeLiteSettings"
+                    title="SETIFBOOK Lite"
+                    class="px-2 py-1 rounded-xl bg-emerald-700 text-white text-[10px] font-extrabold border border-emerald-500">
+                    LITE ⚙️
+                </button>
+                <a
+                    v-else
+                    href="/download/setifbook-lite.apk"
+                    :title="locale === 'ar' ? 'تحميل تطبيق الأندرويد SETIFBOOK Lite' : 'Download Android Lite APK'"
+                    class="flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-slate-900 dark:bg-emerald-700 text-white text-xs font-extrabold hover:opacity-90 transition">
+                    <span>📱</span>
+                    <span class="hidden xl:inline">APK</span>
+                </a>
+
                 <!-- Dark Mode Toggle -->
                 <button
                     @click="$store.dispatch('toggleDarkMode')"
@@ -213,6 +230,9 @@ export default {
             if (this.locale === 'ar') return 'الإدارة';
             return 'Admin';
         },
+        isAndroidLite() {
+            return typeof navigator !== 'undefined' && /SetifbookLiteAndroid/i.test(navigator.userAgent || '');
+        },
     },
     watch: {
         '$route.query.q'(val) {
@@ -220,6 +240,11 @@ export default {
         },
     },
     methods: {
+        openNativeLiteSettings() {
+            if (window.AndroidLite && window.AndroidLite.openServerSettings) {
+                window.AndroidLite.openServerSettings();
+            }
+        },
         submitSearch() {
             const q = this.searchQuery.trim();
             this.$router.push({ path: '/search', query: q ? { q } : {} }).catch(() => {});

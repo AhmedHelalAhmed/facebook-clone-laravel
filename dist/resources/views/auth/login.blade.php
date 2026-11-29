@@ -36,6 +36,22 @@
                     </div>
                 </div>
 
+                <!-- Android Lite App Download & Auto-Bind Card -->
+                <div class="p-3.5 rounded-2xl bg-slate-900 text-white border border-blue-700 flex flex-wrap items-center justify-between gap-2 text-xs shadow-sm">
+                    <div>
+                        <p class="font-extrabold text-emerald-300">📱 تطبيق الأندرويد SETIFBOOK Lite (APK)</p>
+                        <p class="text-slate-300 text-[11px]">نسخة خفيفة وسريعة تضم كل الخدمات والمسنجر</p>
+                    </div>
+                    <div class="flex items-center gap-1.5">
+                        <a href="/download/setifbook-lite.apk" class="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold transition">
+                            ⬇️ تحميل APK
+                        </a>
+                        <a href="setifbook://connect?url={{ urlencode(url('/')) }}" class="px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-amber-300 font-extrabold transition">
+                            ⚡ فتح بالتطبيق
+                        </a>
+                    </div>
+                </div>
+
                 <!-- Developer Credit Card -->
                 <div class="p-3.5 rounded-2xl bg-gradient-to-r from-blue-50 to-amber-50/60 dark:from-slate-800 dark:to-slate-800/80 border border-blue-200 dark:border-slate-700 flex flex-wrap items-center justify-between gap-2 text-xs">
                     <div>

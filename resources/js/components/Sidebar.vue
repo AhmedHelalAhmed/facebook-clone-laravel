@@ -58,6 +58,22 @@
                     <span>🔍 {{ discoverBtnLabel }}</span>
                     <span>→</span>
                 </router-link>
+
+                <!-- Android Lite APK Download / Open Card -->
+                <div v-if="!isAndroidLite" class="p-2.5 rounded-xl bg-slate-900 text-white border border-blue-700 space-y-1.5 text-xs">
+                    <div class="flex items-center justify-between">
+                        <span class="font-extrabold text-emerald-300">📱 SETIFBOOK Lite</span>
+                        <span class="text-[10px] px-1.5 py-0.5 rounded bg-amber-600 font-extrabold">APK</span>
+                    </div>
+                    <div class="flex gap-1.5">
+                        <a href="/download/setifbook-lite.apk" class="flex-1 text-center py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 font-extrabold text-[11px] transition">
+                            ⬇️ {{ locale === 'ar' ? 'تحميل للأندرويد' : 'Download APK' }}
+                        </a>
+                        <a :href="deepLinkUrl" class="px-2 py-1.5 rounded-lg bg-slate-800 border border-slate-600 text-amber-300 font-extrabold text-[11px]">
+                            ⚡
+                        </a>
+                    </div>
+                </div>
             </div>
 
             <!-- Primary Social Menu -->
@@ -158,6 +174,13 @@ export default {
             if (this.locale === 'ar') return 'بحث الجروبات والصفحات';
             if (this.locale === 'en') return 'Search Pages & Groups';
             return 'Chercher Pages & Groupes';
+        },
+        isAndroidLite() {
+            return typeof navigator !== 'undefined' && /SetifbookLiteAndroid/i.test(navigator.userAgent || '');
+        },
+        deepLinkUrl() {
+            const origin = typeof window !== 'undefined' ? window.location.origin : '';
+            return 'setifbook://connect?url=' + encodeURIComponent(origin);
         },
         menuItems() {
             return [

@@ -1,0 +1,337 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>SETIFBOOK Lite — سطيف بوك لايت</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+body{
+  font-family:system-ui,-apple-system,"Segoe UI",Tahoma,Arial,sans-serif;
+  background:#0b131e;
+  color:#f8fafc;
+  min-height:100vh;
+  display:flex;
+  flex-direction:column;
+  justify-content:space-between;
+}
+.ribbon{
+  height:5px;
+  background:linear-gradient(90deg,#006B38 0%,#006B38 42%,#ffffff 48%,#D21034 54%,#006B38 62%,#D97706 100%);
+}
+.wrap{
+  max-width:460px;
+  width:100%;
+  margin:0 auto;
+  padding:22px 16px;
+  flex:1;
+  display:flex;
+  flex-direction:column;
+  justify-content:center;
+  gap:16px;
+}
+.hero{
+  background:linear-gradient(145deg,#0f1d2e,#112620);
+  border:1px solid rgba(16,185,129,0.32);
+  border-radius:22px;
+  padding:20px;
+  text-align:center;
+  box-shadow:0 14px 34px rgba(0,0,0,0.38);
+}
+.logo-box{
+  width:68px;height:68px;margin:0 auto 10px;
+  border-radius:18px;
+  background:linear-gradient(135deg,#006B38,#044e29);
+  border:2px solid rgba(252,211,77,0.55);
+  display:flex;align-items:center;justify-content:center;
+  position:relative;
+}
+.lite-pill{
+  position:absolute;bottom:-7px;
+  background:#D97706;color:#fff;
+  font-size:10px;font-weight:900;
+  padding:2px 8px;border-radius:99px;
+  letter-spacing:0.6px;
+  border:1px solid #fef3c7;
+}
+h1{font-size:22px;font-weight:900;letter-spacing:0.3px}
+h1 span{color:#34d399}
+.sub{font-size:12.5px;color:#94a3b8;margin-top:6px;line-height:1.6}
+.status-box{
+  background:rgba(15,23,42,0.85);
+  border:1px solid rgba(148,163,184,0.22);
+  border-radius:16px;
+  padding:14px;
+  font-size:12.5px;
+}
+.status-box.offline{
+  border-color:rgba(239,68,68,0.55);
+  background:rgba(127,29,29,0.28);
+}
+.grid{
+  display:grid;
+  grid-template-columns:repeat(2,1fr);
+  gap:9px;
+}
+.svc{
+  background:#132032;
+  border:1px solid rgba(52,211,153,0.24);
+  border-radius:14px;
+  padding:12px 10px;
+  color:#f1f5f9;
+  font-weight:800;
+  font-size:13px;
+  display:flex;
+  align-items:center;
+  gap:8px;
+  cursor:pointer;
+  text-align:right;
+}
+.svc:active{transform:scale(0.98);background:#006B38}
+.svc.messenger{
+  background:linear-gradient(135deg,#006B38,#0d9488);
+  border-color:#34d399;
+}
+.input{
+  width:100%;
+  padding:11px 13px;
+  border-radius:12px;
+  border:1px solid rgba(148,163,184,0.35);
+  background:#0b131e;
+  color:#fff;
+  font-size:13px;
+  direction:ltr;
+  text-align:left;
+  margin-top:8px;
+}
+.input:focus{outline:none;border-color:#10b981}
+.btn{
+  width:100%;
+  margin-top:10px;
+  padding:12px;
+  border-radius:13px;
+  border:none;
+  font-weight:900;
+  font-size:14px;
+  color:#fff;
+  background:linear-gradient(90deg,#006B38,#059669);
+  cursor:pointer;
+}
+.btn-outline{
+  background:transparent;
+  border:1px solid rgba(148,163,184,0.35);
+  color:#cbd5e1;
+  font-size:12px;
+  padding:9px;
+}
+.dev{
+  text-align:center;
+  padding:14px;
+  font-size:11.5px;
+  color:#94a3b8;
+  border-top:1px solid rgba(148,163,184,0.14);
+  background:#091019;
+}
+.dev strong{color:#e2e8f0}
+.dev a{color:#34d399;text-decoration:none;font-weight:800}
+.spinner{
+  display:inline-block;width:14px;height:14px;
+  border:2px solid rgba(255,255,255,0.3);
+  border-top-color:#34d399;border-radius:50%;
+  animation:sp .7s linear infinite;vertical-align:middle;margin-left:6px;
+}
+@keyframes sp{to{transform:rotate(360deg)}}
+</style>
+</head>
+<body>
+<div class="ribbon"></div>
+
+<div class="wrap">
+  <div class="hero">
+    <div class="logo-box">
+      <svg width="42" height="42" viewBox="0 0 64 64" fill="none">
+        <path d="M16 50V31C16 22.16 23.16 15 32 15C40.84 15 48 22.16 48 31V50" stroke="#FFF" stroke-width="4" stroke-linecap="round"/>
+        <path d="M12 50H52" stroke="#FCD34D" stroke-width="3.4" stroke-linecap="round"/>
+        <polygon points="32,25 34.1,31 40.4,31 35.3,34.7 37.2,40.7 32,37 26.8,40.7 28.7,34.7 23.6,31 29.9,31" fill="#D21034"/>
+      </svg>
+      <span class="lite-pill">LITE</span>
+    </div>
+    <h1><span>SETIFBOOK</span> Lite</h1>
+    <p class="sub">نسخة الأندرويد الخفيفة والسريعة · سطيف 19 🇩🇿<br>تضم جميع الخدمات: المنشورات، المسنجر، الصفحات، الجروبات، ولوحة الإدارة</p>
+  </div>
+
+  <div id="offlineBanner" class="status-box offline" style="display:none">
+    <strong>⚠️ تعذّر الاتصال بالسيرفر حالياً</strong>
+    <p style="margin-top:4px;color:#fecaca">تأكد من اتصالك بالإنترنت أو تحقق من رابط موقع SETIFBOOK أدناه ثم أعد المحاولة.</p>
+    <button class="btn" onclick="retryNow()">🔄 إعادة الاتصال الآن</button>
+  </div>
+
+  <div id="autoBox" class="status-box" style="display:none">
+    <span class="spinner"></span>
+    <span id="autoText">جاري الاتصال السريع بمنصة SETIFBOOK...</span>
+  </div>
+
+  <!-- Quick Launch Services (including Messenger Lite!) -->
+  <div>
+    <p style="font-size:12px;font-weight:800;color:#94a3b8;margin-bottom:8px">⚡ الدخول السريع للخدمات:</p>
+    <div class="grid">
+      <button class="svc" onclick="openPath('/')">🏠 الرئيسية والأخبار</button>
+      <button class="svc messenger" onclick="openPath('/messages')">💬 المسنجر الفوري</button>
+      <button class="svc" onclick="openPath('/pages')">🚩 الصفحات (Pages)</button>
+      <button class="svc" onclick="openPath('/groups')">🏛️ الجروبات (Groups)</button>
+      <button class="svc" onclick="openPath('/search')">🔍 البحث والانضمام</button>
+      <button class="svc" onclick="openPath('/admin/dashboard')">👑 الإدارة والذكاء AI</button>
+    </div>
+  </div>
+
+  <!-- Server URL Configuration -->
+  <div class="status-box">
+    <label style="font-weight:800;display:block">🌐 رابط سيرفر SETIFBOOK الخاص بك:</label>
+    <input id="serverInput" class="input" type="url" placeholder="https://setifbook.onrender.com">
+    <button class="btn" onclick="saveAndConnect('/')">🚀 حفظ الرابط والدخول للتطبيق</button>
+    <button class="btn btn-outline" onclick="saveAndConnect('/messages')">💬 حفظ والدخول مباشرة إلى المسنجر</button>
+  </div>
+</div>
+
+<div class="dev">
+  <div><strong>👨‍💻 تطوير: د. محمد سعودي — Dr Saoudi Mohamed</strong></div>
+  <div style="margin-top:4px">هاتف / واتساب: <a href="tel:+213657348908" dir="ltr">+213 657 34 89 08</a></div>
+</div>
+
+<script>
+var CANDIDATE_URLS = [
+  'https://setifbook.onrender.com',
+  'https://facebook-clone-laravel.onrender.com',
+  'https://setifbook-dz.onrender.com'
+];
+
+function normalizeUrl(u) {
+  if (!u) return '';
+  u = String(u).trim();
+  if (!u) return '';
+  if (!/^https?:\/\//i.test(u)) u = 'https://' + u;
+  return u.replace(/\/+$/, '');
+}
+
+function getSavedUrl() {
+  try {
+    if (window.AndroidLite && window.AndroidLite.getServerUrl) {
+      var nativeUrl = window.AndroidLite.getServerUrl();
+      if (nativeUrl) return normalizeUrl(nativeUrl);
+    }
+  } catch (e) {}
+  try {
+    return normalizeUrl(localStorage.getItem('sb_lite_server') || '');
+  } catch (e) {
+    return '';
+  }
+}
+
+function persistUrl(u) {
+  u = normalizeUrl(u);
+  if (!u) return '';
+  try { localStorage.setItem('sb_lite_server', u); } catch (e) {}
+  try {
+    if (window.AndroidLite && window.AndroidLite.saveServerUrl) {
+      window.AndroidLite.saveServerUrl(u);
+    }
+  } catch (e) {}
+  return u;
+}
+
+function saveAndConnect(path) {
+  var val = normalizeUrl(document.getElementById('serverInput').value);
+  if (!val) {
+    alert('يرجى إدخال رابط موقعك على Render أولاً (مثال: https://setifbook.onrender.com)');
+    return;
+  }
+  persistUrl(val);
+  window.location.replace(val + (path || '/'));
+}
+
+function openPath(path) {
+  var current = normalizeUrl(document.getElementById('serverInput').value) || getSavedUrl();
+  if (!current) {
+    alert('أدخل رابط موقعك في الحقل بالأسفل أولاً ليتم حفظه نهائياً.');
+    document.getElementById('serverInput').focus();
+    return;
+  }
+  persistUrl(current);
+  window.location.replace(current + (path || '/'));
+}
+
+function retryNow() {
+  var saved = getSavedUrl() || normalizeUrl(document.getElementById('serverInput').value);
+  if (saved) {
+    window.location.replace(saved + '/');
+  }
+}
+
+function probeCandidate(base) {
+  return new Promise(function(resolve, reject) {
+    var ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    var timer = setTimeout(function() {
+      if (ctrl) ctrl.abort();
+      reject(new Error('timeout'));
+    }, 4500);
+
+    fetch(base + '/api/ping-lite', { mode: 'cors', cache: 'no-store', signal: ctrl ? ctrl.signal : undefined })
+      .then(function(r) { return r.ok ? r.json() : Promise.reject(new Error('status')); })
+      .then(function(d) {
+        clearTimeout(timer);
+        if (d && d.app === 'SETIFBOOK') resolve(base);
+        else reject(new Error('mismatch'));
+      })
+      .catch(function(err) {
+        clearTimeout(timer);
+        reject(err);
+      });
+  });
+}
+
+(function init() {
+  var params = new URLSearchParams(window.location.search || '');
+  var isOffline = params.get('offline') === '1';
+  var isSettings = params.get('settings') === '1';
+  var saved = getSavedUrl();
+
+  var input = document.getElementById('serverInput');
+  input.value = saved || CANDIDATE_URLS[0];
+
+  if (isOffline) {
+    document.getElementById('offlineBanner').style.display = 'block';
+    return;
+  }
+  if (isSettings) {
+    return;
+  }
+
+  if (saved) {
+    document.getElementById('autoBox').style.display = 'block';
+    window.location.replace(saved + '/');
+    return;
+  }
+
+  // First launch: auto-discover active Render deployment
+  document.getElementById('autoBox').style.display = 'block';
+  var resolved = false;
+  var pending = CANDIDATE_URLS.length;
+
+  CANDIDATE_URLS.forEach(function(candidate) {
+    probeCandidate(candidate).then(function(foundUrl) {
+      if (resolved) return;
+      resolved = true;
+      input.value = foundUrl;
+      persistUrl(foundUrl);
+      window.location.replace(foundUrl + '/');
+    }).catch(function() {
+      pending--;
+      if (pending <= 0 && !resolved) {
+        document.getElementById('autoBox').style.display = 'none';
+      }
+    });
+  });
+})();
+</script>
+</body>
+</html>

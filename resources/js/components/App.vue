@@ -63,7 +63,7 @@
             </div>
         </div>
 
-        <!-- Mobile Bottom Navigation Bar -->
+        <!-- Mobile Bottom Navigation Bar (Full Lite Services + Messenger + Notifications + Admin) -->
         <nav class="md:hidden fixed bottom-0 inset-x-0 h-14 bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 flex items-center justify-around z-40 px-1 shadow-lg">
             <router-link to="/" exact class="p-2 rounded-xl" :class="$route.path === '/' ? 'text-blue-600 bg-blue-50 dark:bg-slate-800' : 'text-slate-500'">
                 <svg class="w-5 h-5 fill-current" viewBox="0 0 24 24"><path d="M12 3l9 8h-3v9h-5v-6H11v6H6v-9H3l9-8z"/></svg>
@@ -79,7 +79,11 @@
             </router-link>
             <router-link to="/messages" class="p-2 rounded-xl relative" :class="$route.path.startsWith('/messages') ? 'text-blue-600 bg-blue-50 dark:bg-slate-800' : 'text-slate-500'">
                 <svg class="w-5 h-5 fill-current" viewBox="0 0 24 24"><path d="M20 2H4c-1.1 0-2 .9-2 2v18l4-4h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2z"/></svg>
-                <span v-if="counts.unread_messages > 0" class="absolute top-1 right-0.5 bg-red-600 text-white text-[9px] font-bold rounded-full px-1">{{ counts.unread_messages }}</span>
+                <span v-if="counts.unread_messages > 0" class="absolute top-0.5 right-0 bg-red-600 text-white text-[9px] font-bold rounded-full px-1">{{ counts.unread_messages }}</span>
+            </router-link>
+            <router-link to="/notifications" class="p-2 rounded-xl relative" :class="$route.path === '/notifications' ? 'text-blue-600 bg-blue-50 dark:bg-slate-800' : 'text-slate-500'">
+                <svg class="w-5 h-5 fill-current" viewBox="0 0 24 24"><path d="M12 22c1.1 0 2-.9 2-2h-4c0 1.1.9 2 2 2zm6-6v-5c0-3.07-1.63-5.64-4.5-6.32V4c0-.83-.67-1.5-1.5-1.5s-1.5.67-1.5 1.5v.68C7.64 5.36 6 7.92 6 11v5l-2 2v1h16v-1l-2-2z"/></svg>
+                <span v-if="counts.unread_notifications > 0" class="absolute top-0.5 right-0 bg-red-600 text-white text-[9px] font-bold rounded-full px-1">{{ counts.unread_notifications }}</span>
             </router-link>
             <router-link v-if="isSuperAdmin" to="/admin/dashboard" class="p-2 rounded-xl text-xs font-extrabold" :class="$route.path.startsWith('/admin') ? 'text-amber-600 bg-amber-50 dark:bg-slate-800' : 'text-amber-600'">
                 👑

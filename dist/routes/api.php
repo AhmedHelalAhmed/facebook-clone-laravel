@@ -2,6 +2,9 @@
 
 use Illuminate\Support\Facades\Route;
 
+// Public health & Android Lite auto-discovery endpoint
+Route::get('/ping-lite', 'AppController@pingLite');
+
 Route::middleware('auth:api')->namespace('Api')->group(function () {
     // 1. Current User & Profiles
     Route::get('/me', 'ProfileApiController@me');
