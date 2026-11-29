@@ -694,7 +694,7 @@ public class MedicalCatalog {
         refreshSourceInputs.run();
         box.addView(dynamicInputs);
 
-        // 3. AI Model + Destination Picker
+        // 3. AI Model + Live Working Model Fetcher + Destination Picker
         final Button btnModel = Ui.outlineButton(act, "🤖 Modèle IA : " + selectedModel[0]);
         LinearLayout.LayoutParams mdLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         mdLp.topMargin = Ui.dp(act, 8);
@@ -712,7 +712,7 @@ public class MedicalCatalog {
                     labels[i] = m != null ? m.optString("label", ids[i]) : ids[i];
                 }
                 new AlertDialog.Builder(act)
-                    .setTitle("🤖 OpenRouter AI Model")
+                    .setTitle("🤖 OpenRouter Live Free Models")
                     .setItems(labels, new DialogInterface.OnClickListener() {
                         @Override
                         public void onClick(DialogInterface d, int w) {
@@ -723,6 +723,59 @@ public class MedicalCatalog {
             }
         });
         box.addView(btnModel);
+
+        final Button btnLiveMedModel = Ui.outlineButton(act, Lang.t(act,
+            "🔄 جلب حي وتفعيل نموذج OpenRouter شغّال تلقائياً",
+            "🔄 Récupération directe d'un modèle OpenRouter actif",
+            "🔄 Live Fetch & Activate Working OpenRouter Model"));
+        LinearLayout.LayoutParams lmmLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lmmLp.topMargin = Ui.dp(act, 6);
+        btnLiveMedModel.setLayoutParams(lmmLp);
+        btnLiveMedModel.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                btnLiveMedModel.setEnabled(false);
+                btnLiveMedModel.setText(Lang.t(act, "⏳ جاري فحص وجلب نموذج شغّال حياً...", "⏳ Recherche d'un modèle opérationnel...", "⏳ Probing live working models..."));
+                try {
+                    JSONObject req = new JSONObject();
+                    req.put("probe", true);
+                    req.put("reset_cooldown", true);
+                    req.put("max_probes", 8);
+                    ApiClient.post(act, "/api/medical/ai/live-models", req, new ApiClient.Callback() {
+                        @Override
+                        public void onSuccess(int code, JSONObject res) {
+                            btnLiveMedModel.setEnabled(true);
+                            btnLiveMedModel.setText(Lang.t(act,
+                                "🔄 جلب حي وتفعيل نموذج OpenRouter شغّال تلقائياً",
+                                "🔄 Récupération directe d'un modèle OpenRouter actif",
+                                "🔄 Live Fetch & Activate Working OpenRouter Model"));
+                            if (res.optJSONArray("free_models") != null) {
+                                freeModelsRef[0] = res.optJSONArray("free_models");
+                            }
+                            String wm = res.optString("working_model", "");
+                            if (wm.length() > 0 && !"null".equals(wm)) {
+                                selectedModel[0] = wm;
+                                btnModel.setText("🟢 Modèle IA actif : " + wm);
+                            }
+                            Ui.toast(act, "🟢 " + wm);
+                        }
+
+                        @Override
+                        public void onError(int code, String message) {
+                            btnLiveMedModel.setEnabled(true);
+                            btnLiveMedModel.setText(Lang.t(act,
+                                "🔄 جلب حي وتفعيل نموذج OpenRouter شغّال تلقائياً",
+                                "🔄 Récupération directe d'un modèle OpenRouter actif",
+                                "🔄 Live Fetch & Activate Working OpenRouter Model"));
+                            Ui.toast(act, message);
+                        }
+                    });
+                } catch (Exception ignored) {
+                    btnLiveMedModel.setEnabled(true);
+                }
+            }
+        });
+        box.addView(btnLiveMedModel);
 
         final Button btnTarget = Ui.outlineButton(act, Lang.t(act,
             "📍 مكان النشر: الفضاء الطبي + حسابي الشخصي",
@@ -736,6 +789,11 @@ public class MedicalCatalog {
             @Override
             public void onSuccess(int code, JSONObject meta) {
                 if (meta.optJSONArray("free_models") != null) freeModelsRef[0] = meta.optJSONArray("free_models");
+                String activeM = meta.optString("active_model", "");
+                if (activeM.length() > 0 && !"null".equals(activeM)) {
+                    selectedModel[0] = activeM;
+                    btnModel.setText("🤖 Modèle IA : " + activeM);
+                }
                 JSONObject pt = meta.optJSONObject("publish_targets");
                 if (pt != null) {
                     if (pt.optJSONArray("pages") != null) myPagesRef[0] = pt.optJSONArray("pages");

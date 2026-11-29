@@ -77,15 +77,52 @@ class MedicalApiController extends Controller
                 ->values();
         }
 
+        $liveCatalog = OpenRouterAiService::fetchLiveFreeModels($request->boolean('refresh_models', false));
+
         return response()->json([
             'professions' => MedicalAiService::professions(),
             'specialties' => $specialties,
             'total_medical_posts' => $totalPosts,
             'trusted_sources' => MedicalAiService::trustedSources(),
-            'free_models' => OpenRouterAiService::availableFreeModels(),
+            'free_models' => $liveCatalog['models'] ?? OpenRouterAiService::availableFreeModels(),
+            'active_model' => OpenRouterAiService::activeModel(),
+            'last_working_model' => OpenRouterAiService::getLastWorkingModel() ?: null,
             'ai_configured' => OpenRouterAiService::isConfigured(),
             'can_publish_medical' => (bool) ($viewer && $viewer->isDoctor()),
             'publish_targets' => $publishTargets,
+        ]);
+    }
+
+    /**
+     * Doctor endpoint: live-fetch & verify working OpenRouter free models directly when a model stops working.
+     */
+    public function fetchLiveModels(Request $request)
+    {
+        $doctor = $this->ensureDoctor($request);
+        if ($doctor instanceof \Illuminate\Http\JsonResponse) {
+            return $doctor;
+        }
+
+        if ($request->boolean('reset_cooldown', false)) {
+            OpenRouterAiService::clearDeadModels();
+        }
+
+        if ($request->boolean('probe', true) && OpenRouterAiService::isConfigured()) {
+            $res = OpenRouterAiService::probeAndSelectWorkingModel(
+                $request->input('preferred_model'),
+                (int) $request->input('max_probes', 8),
+                (int) $doctor->id
+            );
+            return response()->json($res, !empty($res['ok']) ? 200 : 422);
+        }
+
+        $live = OpenRouterAiService::fetchLiveFreeModels(true);
+        return response()->json([
+            'ok' => true,
+            'working_model' => OpenRouterAiService::activeModel(),
+            'last_working_model' => OpenRouterAiService::getLastWorkingModel() ?: null,
+            'total_live_free' => $live['total_live_free'] ?? count($live['models'] ?? []),
+            'free_models' => $live['models'] ?? [],
         ]);
     }
 

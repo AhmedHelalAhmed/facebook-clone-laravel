@@ -47,6 +47,8 @@ class AdminAiApiController extends Controller
             })->values();
 
         $hasKey = OpenRouterAiService::isConfigured();
+        $forceRefresh = $request->boolean('refresh', false);
+        $liveCatalog = OpenRouterAiService::fetchLiveFreeModels($forceRefresh);
         $activeModel = OpenRouterAiService::activeModel();
         $modEnabled = (bool) ($settings['ai_moderation_enabled'] ?? true);
         $modAction = $settings['ai_moderation_action'] ?? 'block';
@@ -58,10 +60,14 @@ class AdminAiApiController extends Controller
             'masked_key' => OpenRouterAiService::maskedKey(),
             'selected_model' => $activeModel,
             'active_model' => $activeModel,
+            'last_working_model' => OpenRouterAiService::getLastWorkingModel() ?: null,
+            'live_source' => $liveCatalog['source'] ?? 'live_cache',
+            'total_live_free' => $liveCatalog['total_live_free'] ?? count($liveCatalog['models'] ?? []),
+            'dead_models_count' => $liveCatalog['dead_models_count'] ?? 0,
             'moderation_enabled' => $modEnabled,
             'moderation_action' => $modAction,
             'strictness' => $strictness,
-            'free_models' => OpenRouterAiService::availableFreeModels(),
+            'free_models' => $liveCatalog['models'] ?? OpenRouterAiService::availableFreeModels(),
             'settings' => [
                 'ai_moderation_enabled' => $modEnabled,
                 'ai_moderation_action' => $modAction,
@@ -73,6 +79,37 @@ class AdminAiApiController extends Controller
             'pages' => $pages,
             'groups' => $groups,
             'recent_ai_actions' => $recentAiActions,
+        ]);
+    }
+
+    /**
+     * Live fetch & active health probe of working OpenRouter free models (auto-heals when models stop working).
+     */
+    public function fetchLiveModels(Request $request)
+    {
+        $actor = $request->user();
+        if ($request->boolean('reset_cooldown', false)) {
+            OpenRouterAiService::clearDeadModels();
+        }
+
+        $probe = $request->boolean('probe', true);
+        if ($probe && OpenRouterAiService::isConfigured()) {
+            $res = OpenRouterAiService::probeAndSelectWorkingModel(
+                $request->input('preferred_model'),
+                (int) $request->input('max_probes', 8),
+                $actor ? (int) $actor->id : null
+            );
+            return response()->json($res, !empty($res['ok']) ? 200 : 422);
+        }
+
+        $live = OpenRouterAiService::fetchLiveFreeModels(true);
+        return response()->json([
+            'ok' => true,
+            'working_model' => OpenRouterAiService::activeModel(),
+            'last_working_model' => OpenRouterAiService::getLastWorkingModel() ?: null,
+            'live_source' => $live['source'] ?? 'openrouter_live_api',
+            'total_live_free' => $live['total_live_free'] ?? count($live['models'] ?? []),
+            'free_models' => $live['models'] ?? [],
         ]);
     }
 
@@ -88,16 +125,23 @@ class AdminAiApiController extends Controller
         $mode = $validated['mode'] ?? ($sample !== '' ? 'moderate' : 'ping');
 
         if ($mode === 'ping') {
-            $resp = OpenRouterAiService::chatCompletion([
-                ['role' => 'user', 'content' => 'أجب بجملة قصيرة جداً بالعربية: مرحباً من SETIFBOOK سطيف!'],
-            ], $validated['model'] ?? null, 0.3, 120, 25);
+            $actor = $request->user();
+            $probe = OpenRouterAiService::probeAndSelectWorkingModel(
+                $validated['model'] ?? null,
+                8,
+                $actor ? (int) $actor->id : null
+            );
 
             return response()->json([
-                'ok' => (bool) ($resp['ok'] ?? false),
-                'model' => $resp['model'] ?? null,
-                'reply' => $resp['content'] ?? null,
-                'error' => $resp['error'] ?? null,
-            ], !empty($resp['ok']) ? 200 : 422);
+                'ok' => (bool) ($probe['ok'] ?? false),
+                'model' => $probe['working_model'] ?? ($probe['resolved_model'] ?? null),
+                'resolved_model' => $probe['resolved_model'] ?? null,
+                'reply' => $probe['reply'] ?? null,
+                'probed_count' => $probe['probed_count'] ?? 1,
+                'probe_log' => $probe['probe_log'] ?? [],
+                'free_models' => $probe['free_models'] ?? [],
+                'error' => $probe['error'] ?? null,
+            ], !empty($probe['ok']) ? 200 : 422);
         }
 
         if ($sample === '') {

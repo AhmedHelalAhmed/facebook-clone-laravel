@@ -87,10 +87,20 @@
                 </div>
 
                 <div>
-                    <label class="font-extrabold block mb-1">3. {{ tr('Modèle IA gratuit (OpenRouter)', 'نموذج الذكاء الاصطناعي المجاني', 'Free AI Model') }}</label>
+                    <div class="flex items-center justify-between gap-1 mb-1">
+                        <label class="font-extrabold">3. {{ tr('Modèle IA gratuit (OpenRouter)', 'نموذج الذكاء الاصطناعي المجاني', 'Free AI Model') }}</label>
+                        <button
+                            type="button"
+                            @click="syncLiveMedicalModels"
+                            :disabled="syncingLiveModels"
+                            class="px-2 py-0.5 rounded-lg bg-emerald-600 text-white text-[10px] font-extrabold hover:bg-emerald-700 transition">
+                            {{ syncingLiveModels ? '⏳...' : ('🔄 ' + tr('Modèle actif en direct', 'جلب نموذج شغّال حياً', 'Live Working Model')) }}
+                        </button>
+                    </div>
                     <select v-model="studio.model" class="sb-input text-xs">
                         <option v-for="m in freeModels" :key="m.id" :value="m.id">{{ m.label }}</option>
                     </select>
+                    <p v-if="liveModelMsg" class="text-[11px] font-bold text-emerald-700 dark:text-emerald-300 mt-1">{{ liveModelMsg }}</p>
                 </div>
             </div>
 
@@ -362,6 +372,8 @@ export default {
             posts: [],
             showStudio: false,
             fetchingAi: false,
+            syncingLiveModels: false,
+            liveModelMsg: '',
             autoGenerating: false,
             publishingDrafts: false,
             drafts: [],
@@ -404,12 +416,17 @@ export default {
             if (!this.authUser) return false;
             return this.isSuperAdmin || (mp.doctor && mp.doctor.id === this.authUser.id);
         },
-        async loadMeta() {
+        async loadMeta(refreshModels = false) {
             try {
-                const { data } = await axios.get('/api/medical/meta');
+                const { data } = await axios.get('/api/medical/meta', {
+                    params: refreshModels ? { refresh_models: 1 } : {},
+                });
                 this.specialties = data.specialties || [];
                 this.freeModels = data.free_models || [];
                 this.aiConfigured = !!data.ai_configured;
+                if (data.active_model) {
+                    this.studio.model = data.active_model;
+                }
                 this.publishTargets = data.publish_targets || { pages: [], groups: [] };
                 if (this.publishTargets.pages.length > 0 && !this.studio.page_id) {
                     this.studio.page_id = this.publishTargets.pages[0].id;
@@ -418,6 +435,38 @@ export default {
                     this.studio.group_id = this.publishTargets.groups[0].id;
                 }
             } catch (e) {}
+        },
+        async syncLiveMedicalModels() {
+            this.syncingLiveModels = true;
+            this.liveModelMsg = this.tr(
+                '🔄 Recherche en direct d’un modèle OpenRouter opérationnel...',
+                '🔄 جاري الجلب المباشر وفحص النماذج الشغّالة حياً...',
+                '🔄 Probing live OpenRouter working models...'
+            );
+            try {
+                const { data } = await axios.post('/api/medical/ai/live-models', {
+                    probe: true,
+                    reset_cooldown: true,
+                    max_probes: 8,
+                });
+                if (data.free_models && data.free_models.length) {
+                    this.freeModels = data.free_models;
+                }
+                if (data.working_model) {
+                    this.studio.model = data.working_model;
+                }
+                this.liveModelMsg = data.ok
+                    ? ('🟢 ' + this.tr('Modèle opérationnel activé : ', 'تم تفعيل النموذج الشغّال حياً: ', 'Active model locked: ') + (data.working_model || ''))
+                    : ('⚠️ ' + (data.error || ''));
+            } catch (e) {
+                const errData = (e.response && e.response.data) || {};
+                if (errData.free_models && errData.free_models.length) {
+                    this.freeModels = errData.free_models;
+                }
+                this.liveModelMsg = '⚠️ ' + (errData.error || errData.message || 'OpenRouter indisponible');
+            } finally {
+                this.syncingLiveModels = false;
+            }
         },
         async submitSearch() {
             if (this.searchQ.trim()) {

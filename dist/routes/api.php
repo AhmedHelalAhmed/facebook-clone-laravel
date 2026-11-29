@@ -31,6 +31,7 @@ Route::middleware('auth:api')->namespace('Api')->group(function () {
     // Doctor-ONLY Medical AI Publishing Endpoints (Strictly enforced by MedicalApiController::ensureDoctor)
     Route::post('/medical/ai/fetch-translate', 'MedicalApiController@fetchAndTranslate');
     Route::post('/medical/ai/search-generate', 'MedicalApiController@searchAndGenerate');
+    Route::post('/medical/ai/live-models', 'MedicalApiController@fetchLiveModels');
     Route::post('/medical/posts', 'MedicalApiController@store');
     Route::delete('/medical/posts/{id}', 'MedicalApiController@destroy')->where('id', '[0-9]+');
 
@@ -161,6 +162,8 @@ Route::middleware('auth:api')->namespace('Api')->group(function () {
 
         // AI Moderation & Content/Group Generator (OpenRouter Free Models)
         Route::get('/ai/status', 'AdminAiApiController@status');
+        Route::get('/ai/live-models', 'AdminAiApiController@fetchLiveModels');
+        Route::post('/ai/live-models', 'AdminAiApiController@fetchLiveModels');
         Route::put('/ai/settings', 'SuperAdminApiController@updateSettings');
         Route::post('/ai/test', 'AdminAiApiController@testModerationOrConnection');
         Route::post('/ai/scan-existing', 'AdminAiApiController@scanExistingContent');

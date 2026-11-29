@@ -401,7 +401,9 @@ public class AdminActivity extends Activity {
         final String[] modAction = new String[]{data.optString("moderation_action", "block")};
         final String[] modStrictness = new String[]{data.optString("strictness", "medium")};
 
-        final JSONArray freeModels = data.optJSONArray("free_models") != null ? data.optJSONArray("free_models") : new JSONArray();
+        final JSONArray[] freeModelsRef = new JSONArray[]{
+            data.optJSONArray("free_models") != null ? data.optJSONArray("free_models") : new JSONArray()
+        };
         final JSONArray pages = data.optJSONArray("pages") != null ? data.optJSONArray("pages") : new JSONArray();
         final JSONArray groups = data.optJSONArray("groups") != null ? data.optJSONArray("groups") : new JSONArray();
 
@@ -411,21 +413,32 @@ public class AdminActivity extends Activity {
             ? "🟢 OPENROUTER_API_KEY: " + data.optString("masked_key", "Active")
             : "⚠️ " + Lang.t(this, "يرجى إضافة OPENROUTER_API_KEY في متغيرات البيئة على Render.", "Ajoutez OPENROUTER_API_KEY sur Render.", "Add OPENROUTER_API_KEY on Render."), 12f));
 
+        final String lastWorking = data.optString("last_working_model", "");
+        final int totalLiveFree = data.optInt("total_live_free", freeModelsRef[0].length());
+        final TextView liveHealthTv = Ui.sub(this,
+            "⚡ " + Lang.t(this,
+                "تبديل حي تلقائي مفعّل · " + totalLiveFree + " نموذج مجاني متاح" + (lastWorking.length() > 0 && !"null".equals(lastWorking) ? " · الشغال: " + lastWorking : ""),
+                "Basculement direct actif · " + totalLiveFree + " modèles gratuits",
+                "Live auto-failover active · " + totalLiveFree + " free models"),
+            12f);
+        addTopMargin(guardCard, liveHealthTv, 4);
+
         final Button btnModel = Ui.outlineButton(this, "🤖 " + currentModel[0]);
         addTopMargin(guardCard, btnModel, 8);
         btnModel.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                if (freeModels.length() == 0) return;
-                final String[] mIds = new String[freeModels.length()];
-                final String[] mLabels = new String[freeModels.length()];
-                for (int i = 0; i < freeModels.length(); i++) {
-                    JSONObject m = freeModels.optJSONObject(i);
+                final JSONArray fm = freeModelsRef[0];
+                if (fm == null || fm.length() == 0) return;
+                final String[] mIds = new String[fm.length()];
+                final String[] mLabels = new String[fm.length()];
+                for (int i = 0; i < fm.length(); i++) {
+                    JSONObject m = fm.optJSONObject(i);
                     mIds[i] = m != null ? m.optString("id", "openrouter/free") : "openrouter/free";
                     mLabels[i] = m != null ? m.optString("label", mIds[i]) : mIds[i];
                 }
                 new AlertDialog.Builder(AdminActivity.this)
-                    .setTitle(Lang.t(AdminActivity.this, "اختر النموذج المجاني", "Choisir le modèle gratuit", "Select Free AI Model"))
+                    .setTitle(Lang.t(AdminActivity.this, "اختر النموذج المجاني (جلب حي)", "Choisir le modèle gratuit (en direct)", "Select Live Free AI Model"))
                     .setItems(mLabels, new DialogInterface.OnClickListener() {
                         @Override
                         public void onClick(DialogInterface dialog, int which) {
@@ -434,6 +447,60 @@ public class AdminActivity extends Activity {
                             saveAiGuardSettings(currentModel[0], modEnabled[0], modAction[0], modStrictness[0]);
                         }
                     }).show();
+            }
+        });
+
+        final Button btnLiveSync = Ui.primaryButton(this, Lang.t(this,
+            "🔄 جلب مباشر وحي + تفعيل نموذج شغّال تلقائياً",
+            "🔄 Récupération directe & Activation d'un modèle actif",
+            "🔄 Live Fetch & Activate Working Model"));
+        addTopMargin(guardCard, btnLiveSync, 6);
+        btnLiveSync.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                btnLiveSync.setEnabled(false);
+                btnLiveSync.setText(Lang.t(AdminActivity.this, "⏳ جاري الجلب المباشر وفحص النماذج الشغالة...", "⏳ Recherche d'un modèle actif...", "⏳ Probing live OpenRouter models..."));
+                try {
+                    JSONObject req = new JSONObject();
+                    req.put("probe", true);
+                    req.put("reset_cooldown", true);
+                    req.put("max_probes", 8);
+                    ApiClient.post(AdminActivity.this, "/api/admin/ai/live-models", req, new ApiClient.Callback() {
+                        @Override
+                        public void onSuccess(int code, JSONObject res) {
+                            btnLiveSync.setEnabled(true);
+                            btnLiveSync.setText(Lang.t(AdminActivity.this,
+                                "🔄 جلب مباشر وحي + تفعيل نموذج شغّال تلقائياً",
+                                "🔄 Récupération directe & Activation d'un modèle actif",
+                                "🔄 Live Fetch & Activate Working Model"));
+                            if (res.optJSONArray("free_models") != null) {
+                                freeModelsRef[0] = res.optJSONArray("free_models");
+                            }
+                            String wm = res.optString("working_model", "");
+                            if (wm.length() > 0 && !"null".equals(wm)) {
+                                currentModel[0] = wm;
+                                btnModel.setText("🤖 " + wm);
+                                liveHealthTv.setText("🟢 " + Lang.t(AdminActivity.this,
+                                    "النموذج الشغّال المفعّل حياً: " + wm,
+                                    "Modèle actif vérifié : " + wm,
+                                    "Verified working model: " + wm));
+                            }
+                            Ui.toast(AdminActivity.this, "🟢 " + wm + ": " + res.optString("reply", "Active!"));
+                        }
+
+                        @Override
+                        public void onError(int code, String message) {
+                            btnLiveSync.setEnabled(true);
+                            btnLiveSync.setText(Lang.t(AdminActivity.this,
+                                "🔄 جلب مباشر وحي + تفعيل نموذج شغّال تلقائياً",
+                                "🔄 Récupération directe & Activation d'un modèle actif",
+                                "🔄 Live Fetch & Activate Working Model"));
+                            Ui.toast(AdminActivity.this, message);
+                        }
+                    });
+                } catch (Exception ignored) {
+                    btnLiveSync.setEnabled(true);
+                }
             }
         });
 
@@ -464,7 +531,18 @@ public class AdminActivity extends Activity {
                     b.put("mode", "ping");
                     b.put("model", currentModel[0]);
                     ApiClient.post(AdminActivity.this, "/api/admin/ai/test", b, new ApiClient.Callback() {
-                        @Override public void onSuccess(int code, JSONObject res) { Ui.toast(AdminActivity.this, "✅ " + res.optString("reply", "Connected!")); }
+                        @Override
+                        public void onSuccess(int code, JSONObject res) {
+                            if (res.optJSONArray("free_models") != null) {
+                                freeModelsRef[0] = res.optJSONArray("free_models");
+                            }
+                            String usedModel = res.optString("model", "");
+                            if (usedModel.length() > 0 && !"null".equals(usedModel)) {
+                                currentModel[0] = usedModel;
+                                btnModel.setText("🤖 " + usedModel);
+                            }
+                            Ui.toast(AdminActivity.this, "✅ (" + usedModel + ") " + res.optString("reply", "Connected!"));
+                        }
                         @Override public void onError(int code, String message) { Ui.toast(AdminActivity.this, message); }
                     });
                 } catch (Exception ignored) {}

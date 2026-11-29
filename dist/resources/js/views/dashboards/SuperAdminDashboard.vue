@@ -549,7 +549,7 @@
                                 ) }}
                             </p>
                         </div>
-                        <div class="flex items-center gap-2">
+                        <div class="flex flex-wrap items-center gap-2">
                             <span
                                 class="px-3 py-1.5 rounded-xl text-xs font-extrabold border"
                                 :class="aiStatus.has_api_key ? 'bg-emerald-50 text-emerald-800 border-emerald-300 dark:bg-emerald-900/40 dark:text-emerald-200' : 'bg-amber-50 text-amber-800 border-amber-300 dark:bg-amber-900/40 dark:text-amber-200'">
@@ -557,10 +557,31 @@
                                     ? ('🟢 OPENROUTER_API_KEY: ' + aiStatus.masked_key)
                                     : ('🟠 ' + tr('Clé OPENROUTER_API_KEY non définie (Filtre lexical actif)', 'لم يتم ضبط OPENROUTER_API_KEY بعد (فلتر البذاءة القاموسي مفعّل)', 'OPENROUTER_API_KEY not set (Lexical profanity shield active)')) }}
                             </span>
+                            <button @click="syncLiveWorkingModels" :disabled="aiBusy" class="sb-btn-primary text-xs py-1.5 px-3">
+                                🔄 {{ tr('Récupération directe & Activation d’un modèle actif', 'جلب مباشر وحي + تفعيل نموذج شغال تلقائياً', 'Live Fetch & Auto-Select Working Model') }}
+                            </button>
                             <button @click="pingOpenRouter" :disabled="aiBusy" class="sb-btn-outline text-xs py-1.5 px-3">
                                 🔌 {{ tr('Tester OpenRouter', 'اختبار الاتصال', 'Test Connection') }}
                             </button>
                         </div>
+                    </div>
+
+                    <!-- Live Auto-Failover & Active Model Health Strip -->
+                    <div class="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-emerald-50/70 dark:bg-slate-800/80 border border-emerald-200 dark:border-slate-700 text-xs">
+                        <div class="flex flex-wrap items-center gap-2">
+                            <span class="font-extrabold text-emerald-800 dark:text-emerald-300">
+                                ⚡ {{ tr('Basculement automatique en direct actif', 'نظام التبديل الحي التلقائي مفعّل عند توقف أي نموذج', 'Live Auto-Failover Active') }}
+                            </span>
+                            <span v-if="aiStatus.total_live_free" class="px-2 py-0.5 rounded-full bg-white dark:bg-slate-900 border border-emerald-300 dark:border-slate-600 font-bold text-[11px]">
+                                {{ aiStatus.total_live_free }} {{ tr('modèles gratuits détectés', 'نموذج مجاني متاح حياً', 'live free models') }}
+                            </span>
+                            <span v-if="aiStatus.dead_models_count > 0" class="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 font-bold text-[11px]">
+                                ⚠️ {{ aiStatus.dead_models_count }} {{ tr('en pause (auto-évités)', 'متوقف تم تجاوزه تلقائياً', 'bypassed') }}
+                            </span>
+                        </div>
+                        <span v-if="aiStatus.last_working_model" class="font-mono text-[11px] font-extrabold text-emerald-700 dark:text-emerald-300">
+                            🟢 {{ aiStatus.last_working_model }}
+                        </span>
                     </div>
 
                     <div v-if="aiConnectionMsg" class="p-3 rounded-xl text-xs font-bold bg-blue-50 dark:bg-slate-800 border border-blue-200 dark:border-slate-700 text-blue-800 dark:text-blue-200">
@@ -1041,11 +1062,54 @@ export default {
             this.aiConnectionMsg = '';
             try {
                 const { data } = await axios.post('/api/admin/ai/test', { model: this.aiSettings.ai_openrouter_model });
+                if (data.free_models && data.free_models.length) {
+                    this.aiStatus.free_models = data.free_models;
+                }
+                if (data.model) {
+                    this.aiSettings.ai_openrouter_model = data.model;
+                    this.aiStatus.last_working_model = data.model;
+                }
                 this.aiConnectionMsg = data.ok
-                    ? ('✅ OpenRouter OK (' + (data.model || '') + '): ' + (data.reply || ''))
+                    ? ('✅ OpenRouter شغّال وتم التثبيت على النموذج الحي (' + (data.model || '') + '): ' + (data.reply || ''))
                     : ('⚠️ ' + (data.error || 'Connection error'));
             } catch (e) {
                 this.aiConnectionMsg = '⚠️ ' + ((e.response && e.response.data && e.response.data.error) || 'Failed to connect');
+            } finally {
+                this.aiBusy = false;
+            }
+        },
+        async syncLiveWorkingModels() {
+            this.aiBusy = true;
+            this.aiConnectionMsg = this.tr(
+                '🔄 Récupération en direct des modèles OpenRouter gratuits et vérification d’un modèle actif...',
+                '🔄 جاري الجلب المباشر لقائمة نماذج OpenRouter الحية وفحص وتفعيل النموذج الشغّال الآن...',
+                '🔄 Live-fetching OpenRouter free models & probing for an active working model...'
+            );
+            try {
+                const { data } = await axios.post('/api/admin/ai/live-models', {
+                    probe: true,
+                    reset_cooldown: true,
+                    max_probes: 8,
+                });
+                if (data.free_models && data.free_models.length) {
+                    this.aiStatus.free_models = data.free_models;
+                    this.aiStatus.total_live_free = data.total_live_free || data.free_models.length;
+                }
+                if (data.working_model) {
+                    this.aiSettings.ai_openrouter_model = data.working_model;
+                    this.aiStatus.selected_model = data.working_model;
+                    this.aiStatus.last_working_model = data.working_model;
+                }
+                this.aiConnectionMsg = data.ok
+                    ? ('🟢 تم الجلب الحي وتفعيل النموذج الشغّال (' + (data.working_model || '') + ') بنجاح! الرد: ' + (data.reply || 'OK'))
+                    : ('⚠️ ' + (data.error || 'تعذر التحقق الحي'));
+                await this.loadAiStudio();
+            } catch (e) {
+                const errData = (e.response && e.response.data) || {};
+                if (errData.free_models && errData.free_models.length) {
+                    this.aiStatus.free_models = errData.free_models;
+                }
+                this.aiConnectionMsg = '⚠️ ' + (errData.error || errData.message || 'تعذر الجلب المباشر من OpenRouter');
             } finally {
                 this.aiBusy = false;
             }
